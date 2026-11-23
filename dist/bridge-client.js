@@ -1,11 +1,11 @@
 /* Same-origin client. Hosted previews never call a local port or launch a CLI. */
 let bridge={available:false,provider:'',model:''}, runController=null;
 const isLocal=location.hostname==='127.0.0.1';
-agents=agents.map(a=>a.id==='Claude'?{...a,name:'Claude Code',adapter:'claude-code',role:'本地命令行 · 沿用 DeepSeek 配置'}:a.id==='WorkBuddy'?{...a,adapter:'workbuddy',role:'本地 WorkBuddy · 沿用当前账号与默认模型'}:a.id==='Trae'?{...a,adapter:'trae',role:'个人账号暂不支持官方 CLI'}:a);
+agents=agents.map(a=>a.id==='Claude'?{...a,name:'Claude Code',adapter:'claude-code',role:'本地命令行 · 沿用 DeepSeek 配置'}:a.id==='Codex'?{...a,adapter:'codex',role:'本地 Codex CLI · 沿用现有登录'}:a.id==='ChatGPT'?{...a,adapter:'chatgpt',role:'独立服务未接入，当前可使用 Codex'}:a.id==='WorkBuddy'?{...a,adapter:'workbuddy',role:'本地 WorkBuddy · 沿用当前账号与默认模型'}:a.id==='Trae'?{...a,adapter:'trae',role:'个人账号暂不支持官方 CLI'}:a);
 function serviceFor(a){return bridge.agents?.[a?.adapter]||(a?.adapter==='claude-code'?bridge:null)}
 window.agentLive=a=>!!serviceFor(a)?.available&&$('#liveEnabled').checked;
-window.agentState=a=>window.agentLive(a)?'真实':a?.adapter==='trae'?'账号受限':a?.adapter==='workbuddy'&&isLocal?'未连接':'演示';
-window.replySource=m=>['claude-code','workbuddy','trae'].includes(m.source)?('真实回复 · '+(m.model||m.provider||'本地模型')):'演示回复';
+window.agentState=a=>window.agentLive(a)?'真实':a?.adapter==='trae'?'账号受限':a?.adapter==='chatgpt'?'未接入':a?.adapter==='codex'&&isLocal?'待连接':a?.adapter==='workbuddy'&&isLocal?'未连接':'演示';
+window.replySource=m=>['claude-code','workbuddy','trae','codex'].includes(m.source)?('真实回复 · '+(m.model||m.provider||'本地模型')):'演示回复';
 const originalRenderAgents=renderAgents;
 renderAgents=function(){originalRenderAgents();$('#liveEnabled').disabled=busy;$('#stop').hidden=!busy;};
 async function checkBridge(){
@@ -57,7 +57,7 @@ send=async function(){
 $('#send').onclick=send;
 $('#stop').onclick=()=>runController?.abort();$('#checkBridge').onclick=checkBridge;
 $('#liveEnabled').onchange=()=>{renderAgents();$('.demo-tag').textContent=$('#liveEnabled').checked?'◉ 本地连接':'◌ 演示模式'};
-$('#connections').onclick=()=>{$('#connectionList').innerHTML=agents.map(a=>`<div class="connection-row">${icon(a)}${esc(a.name)}<small>${window.agentLive(a)?'已连接 · '+esc(serviceFor(a).provider)+' · '+esc(serviceFor(a).model||'默认模型'):a.adapter==='trae'?'个人账号受限 · 仅企业旗舰版支持 CLI':a.adapter&&a.adapter!=='demo'?'本地接口未启用':'未连接 · 演示配置'}</small></div>`).join('');$('#connectionDialog').showModal()};
+$('#connections').onclick=()=>{$('#connectionList').innerHTML=agents.map(a=>`<div class="connection-row">${icon(a)}${esc(a.name)}<small>${window.agentLive(a)?'已连接 · '+esc(serviceFor(a).provider)+' · '+esc(serviceFor(a).model||'默认模型'):a.adapter==='trae'?'个人账号受限 · 仅企业旗舰版支持 CLI':a.adapter==='chatgpt'?'独立服务未接入 · 可使用 Codex':a.adapter&&a.adapter!=='demo'?'本地接口未启用':'未连接 · 演示配置'}</small></div>`).join('');$('#connectionDialog').showModal()};
 for(const chat of chats)for(const message of chat.messages||[])if(message.role==='assistant'&&message.status&&!['done','执行失败','已停止','已跳过（上游未完成）','已中断'].includes(message.status)){message.status='已中断';message.error='上次连接已结束，可重新发送任务'}
 checkBridge();
 
