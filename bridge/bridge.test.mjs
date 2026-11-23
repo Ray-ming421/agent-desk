@@ -21,3 +21,14 @@ test('CLI timeout and abort stop the subprocess',async t=>{const dir=await mkdte
 test('missing executable is a useful error',async()=>{await assert.rejects(runClaude({prompt:'test',cwd:tmpdir(),command:'/missing/agent-desk-claude'}),{code:'cli_missing'})});
 
 test('model tool markup is not reported as successful text',async t=>{const dir=await mkdtemp(join(tmpdir(),'ad-tool-'));t.after(()=>rm(dir,{recursive:true,force:true}));const file=join(dir,'tool.mjs');await writeFile(file,`process.stdin.resume();process.stdin.on('end',()=>console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'<DSML calls> Read file'})))`);await assert.rejects(runClaude({prompt:'test',cwd:dir,command:process.execPath,prefixArgs:[file]}),{code:'tool_output'})});
+
+test('WorkBuddy keeps its own provider environment',async()=>{const {workBuddyEnvironment}=await import('./workbuddy.mjs');const env=workBuddyEnvironment({PATH:'/bin',ANTHROPIC_AUTH_TOKEN:'secret',ANTHROPIC_BASE_URL:'https://provider',CLAUDE_CODE_TEST:'x',OPENAI_API_KEY:'secret2',CODEBUDDY_API_KEY:'secret3',LANG:'en_US.UTF-8'});assert.deepEqual(env,{PATH:'/bin',LANG:'en_US.UTF-8'})});
+
+test('WorkBuddy route uses its adapter and Trae account restriction is explicit',async t=>{
+ const runtime=await mkdtemp(join(tmpdir(),'ad-route-'));const script=join(runtime,'version.cjs');await writeFile(script,'console.log("test-workbuddy")');let routed='';
+ const server=await createBridge({port:0,runtime,command:process.execPath,workbuddyScript:script,runner:async()=>{throw Error('must not call Claude')},workbuddyRunner:async({prompt,onEvent})=>{routed=prompt;onEvent({type:'text',text:'WorkBuddy测试'});return{text:'WorkBuddy测试',model:'auto'}}});
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(runtime,{recursive:true,force:true})});const base=`http://127.0.0.1:${server.address().port}`,page=await fetch(base),cookie=page.headers.get('set-cookie').split(';')[0];await page.text();const headers={Origin:base,'Content-Type':'application/json',Cookie:cookie};
+ const status=await(await fetch(base+'/api/status')).json();assert.equal(status.agents.workbuddy.available,true);assert.equal(status.agents.trae.available,false);
+ const response=await fetch(base+'/api/workbuddy',{method:'POST',headers,body:JSON.stringify({prompt:'审核上游方案'})});const events=(await response.text()).trim().split('\n').map(JSON.parse);assert.equal(events.at(-1).provider,'WorkBuddy');assert.equal(routed,'审核上游方案');
+ const blocked=await fetch(base+'/api/trae',{method:'POST',headers,body:'{"prompt":"x"}'});assert.equal(blocked.status,503);assert.match((await blocked.json()).error,/个人账号/);
+});

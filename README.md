@@ -1,6 +1,6 @@
 # Agent Desk 本地工作台
 
-三栏对话界面，支持多智能体选择、Claude Code 真实回复、上下文追问、流程编排和结果预览。
+三栏对话界面，支持多智能体选择、Claude Code / WorkBuddy 真实回复、上下文追问、流程编排和结果预览。
 
 ## 使用
 
@@ -18,9 +18,11 @@
 
 点击“协作流程”，为每个步骤选择执行者、任务要求和上游结果。没有依赖关系的步骤可并行执行。上游失败或停止时，依赖它的步骤会跳过，不生成假回复。
 
-目前仅 **Claude Code** 接入了真实命令行。ChatGPT、Codex、WorkBuddy、Trae 默认是演示智能体。
+目前 **Claude Code** 与 **WorkBuddy** 都已接入真实命令行。WorkBuddy 使用已安装应用自带的 CodeBuddy CLI，沿用其现有账号与默认模型，且不会继承 Claude 的 DeepSeek 环境变量。ChatGPT、Codex 仍为演示。
 
-“添加智能体”里可以选择 **本地 Claude Code**，创建“方案制定者”“审核员”等不同角色，它们复用同一个本机模型接口。比如添加一个审核员，指定接入本地 Claude Code；流程中先让 Claude Code 出方案，再让审核员引用步骤 1 进行审核。它们仍是同一底层模型的不同角色，并不等同于独立的 GPT 模型。
+Trae 官方 CLI 0.216.0 已安装到本工作台 `.local/trae/`，不改动 IDE 或全局命令。当前个人账号不满足官方 CLI 的企业旗舰版使用条件，因此显示“账号受限”，点击发送会明确提示，不会生成伪回复。官方限制说明：https://docs.trae.cn/cli_about-trae-code-cli-2
+
+“添加智能体”里可以选择 **本地 Claude Code** 或 **本地 WorkBuddy**，创建“方案制定者”“审核员”等不同角色，它们复用同一个本机模型接口。比如添加一个审核员，指定接入本地 Claude Code；流程中先让 Claude Code 出方案，再让审核员引用步骤 1 进行审核。复用同一个接口的角色使用同一底层配置，并不等同于独立的 GPT 模型。也可以让 Claude Code 出方案、WorkBuddy 审核，或者互换角色。
 
 ## 本地与在线版
 
@@ -30,9 +32,9 @@
 
 ## 执行范围
 
-此版本调用 `claude -p` 的结构化输出，支持流式文本、停止、超时和失败状态。每次请求仅允许对话与方案审核；不开放 Claude 的文件修改、终端命令、MCP 或钩子执行。既有终端 Claude 会话与配置不会被修改，本地工作台以完整历史维持自己的独立对话。
+此版本调用 `claude -p` 与 WorkBuddy 内置 `codebuddy -p` 的结构化输出，支持流式文本、停止、超时和失败状态。每次请求仅允许对话与方案审核；不开放 Claude 的文件修改、终端命令、MCP 或钩子执行。既有终端 Claude 会话与配置不会被修改，本地工作台以完整历史维持自己的独立对话。
 
-服务只监听 127.0.0.1，校验 Host、Origin 与本机 HttpOnly 会话 Cookie。不存在可从网页自选命令、密钥或工作目录的接口。凭证只由本机 Claude Code 使用。
+服务只监听 127.0.0.1，校验 Host、Origin 与本机 HttpOnly 会话 Cookie。不存在可从网页自选命令、密钥或工作目录的接口。凭证由各自本机客户端使用，不提取 WorkBuddy 桌面登录凭据。
 
 运行时目录 `.local/` 不进入 Git 或发布包。对话保存在浏览器本地存储中。关闭浏览器前仍在执行的回复不会自动恢复；可以查看已有内容后重新发送。
 
@@ -41,8 +43,11 @@
 - `npm test`：同源调用、跨域拒绝、错误传播、Unicode 流、超时和停止进程测试。
 - `npm run check`：语法校验。
 - `bridge/server.mjs`：同源 HTTP 服务与本地接口。
-- `bridge/claude.mjs`：Claude Code 子进程与流式解析。
+- `bridge/claude.mjs`：兼容 JSONL 的子进程管理与 Claude Code 调用。
+- `bridge/workbuddy.mjs`：WorkBuddy 内置 CLI 调用与环境隔离。
 - `dist/bridge-client.js`：真实调用、停止与流程调度。
 - `dist/app.js`：对话、智能体、模板和预览。
 
 Claude Code 官方非交互接口说明：https://code.claude.com/docs/en/headless
+
+WorkBuddy 内置 CLI 路径可通过 `AGENT_DESK_WORKBUDDY_SCRIPT` 指定，默认使用 `/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy`。WorkBuddy 应用更新后如出现错误，请重启本地工作台。
