@@ -1,0 +1,61 @@
+import http from 'node:http';
+import { readFile, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { resolve, dirname, extname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { runClaude } from './claude.mjs';
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+export async function createBridge({ port = 4318, command = process.env.AGENT_DESK_CLAUDE_BIN || (existsSync('/opt/homebrew/bin/claude') ? '/opt/homebrew/bin/claude' : 'claude'), runner = runClaude, runtime = resolve(root, '.local/runtime'), timeoutMs = 180000 } = {}) {
+  await mkdir(runtime, { recursive: true, mode: 0o700 });
+  const token = randomBytes(32).toString('hex');
+  const secrets = Object.entries(process.env).filter(([k,v]) => /TOKEN|SECRET|API_KEY/.test(k) && v?.length > 8).map(([,v])=>v);
+  let configuredModel = process.env.ANTHROPIC_MODEL || '', provider = '自定义模型';
+  try { const settings = JSON.parse(await readFile(resolve(homedir(), '.claude/settings.json'), 'utf8')); const env = settings.env || {}; configuredModel = env.ANTHROPIC_MODEL || configuredModel; if (new URL(env.ANTHROPIC_BASE_URL || process.env.ANTHROPIC_BASE_URL).hostname === 'api.deepseek.com') provider = 'DeepSeek'; for (const [k,v] of Object.entries(env)) if (/TOKEN|SECRET|API_KEY/.test(k) && typeof v==='string' && v.length>8) secrets.push(v); } catch {}
+  const scrub = value => { let s = String(value || ''); for (const secret of secrets) s = s.split(secret).join('[已隐藏凭证]'); return s; };
+  let version = '', available = false;
+  try { version = execFileSync(command, ['--version'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore','pipe','ignore'] }).trim(); available = true; } catch {}
+  let running = 0;
+  const controllers = new Set();
+  const json = (res, code, data) => { res.writeHead(code, { 'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store' }); res.end(JSON.stringify(data)); };
+  const cookieValid = req => { const supplied = req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith('ad_bridge='))?.slice(10) || ''; const a=Buffer.from(supplied),b=Buffer.from(token); return a.length === b.length && timingSafeEqual(a,b); };
+  const server = http.createServer(async (req,res) => {
+    const actualPort = server.address()?.port || port, host = `127.0.0.1:${actualPort}`, origin = `http://${host}`;
+    res.setHeader('X-Content-Type-Options','nosniff'); res.setHeader('Referrer-Policy','no-referrer'); res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+    if (req.headers.host !== host) return json(res,403,{error:'不支持的访问地址，请使用 127.0.0.1'});
+    if ((req.headers.origin && req.headers.origin !== origin) || (req.headers['sec-fetch-site'] && !['same-origin','none'].includes(req.headers['sec-fetch-site']))) return json(res,403,{error:'仅接受本地工作台同源请求'});
+    const url = new URL(req.url, origin);
+    if (req.method === 'GET' && url.pathname === '/api/status') return json(res,200,{service:'agent-desk-bridge',available,version:scrub(version),provider,model:scrub(configuredModel),mode:'conversation',running});
+    if (req.method === 'POST' && url.pathname === '/api/claude') {
+      if (!cookieValid(req) || req.headers.origin !== origin || !/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return json(res,403,{error:'请从本地工作台发送请求'});
+      if (!available) return json(res,503,{error:'找不到 Claude Code 命令'});
+      if (running >= 3) return json(res,429,{error:'最多同时运行 3 个任务，请等待当前任务完成'});
+      let body = '', bodySize = 0;
+      try { for await (const chunk of req) { bodySize += chunk.length; if (bodySize > 600000) { json(res,413,{error:'上下文过长，请新建对话或减少内容'}); return; } body += chunk; } } catch { return; }
+      let data; try { data=JSON.parse(body); } catch { return json(res,400,{error:'无效的 JSON 请求'}); }
+      if (typeof data?.prompt !== 'string' || !data.prompt.trim() || data.prompt.length > 250000) return json(res,400,{error:'请输入有效内容，上下文不能超过 250000 字符'});
+      const controller = new AbortController(); controllers.add(controller); running++;
+      res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store','X-Accel-Buffering':'no'});
+      const send = event => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(event)+'\n'); };
+      const heartbeat = setInterval(()=>send({type:'ping'}),10000);
+      res.on('close',()=>{ if (!res.writableEnded) controller.abort(); });
+      try { const result=await runner({prompt:data.prompt,cwd:runtime,command,signal:controller.signal,timeoutMs,onEvent:e=>send({...e,...(e.text!==undefined?{text:scrub(e.text)}:{})})}); send({type:'done',text:scrub(result.text),model:scrub(result.model),provider}); }
+      catch (error) { send({type:'error',code:error.code||'bridge_error',message:error.code?error.message:'本地服务执行失败，请重试'}); }
+      finally { clearInterval(heartbeat); controllers.delete(controller); running--; if (!res.writableEnded) res.end(); }
+      return;
+    }
+    if (req.method !== 'GET' || !['/','/index.html','/app.js','/bridge-client.js','/style.css'].includes(url.pathname)) return json(res,404,{error:'未找到页面或接口'});
+    try { const name=url.pathname==='/'?'index.html':url.pathname.slice(1),body=await readFile(resolve(root,'dist',name)); res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"); res.setHeader('Cache-Control','no-store'); res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8'})[extname(name)]); if (name==='index.html') res.setHeader('Set-Cookie',`ad_bridge=${token}; HttpOnly; SameSite=Strict; Path=/`); res.end(body); }
+    catch { json(res,500,{error:'工作台文件缺失，请检查 dist 目录'}); }
+  });
+  server.requestTimeout=30000; server.headersTimeout=10000;
+  server.on('close',()=>{ for (const controller of controllers) controller.abort(); });
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve)});
+  return server;
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try { const server=await createBridge({port:Number(process.env.AGENT_DESK_PORT||4318)}); console.log(`Agent Desk 本地工作台：http://127.0.0.1:${server.address().port}\nClaude Code 沿用本机模型配置；对话与审核模式。按 Ctrl+C 停止。`); const close=()=>{server.close();server.closeAllConnections();};process.on('SIGTERM',close);process.on('SIGINT',close); }
+  catch (error) { console.error(error.code==='EADDRINUSE'?'端口已被占用；如果已启动，请打开 http://127.0.0.1:4318':'本地服务启动失败，请检查 Node.js 和 Claude Code 安装'); process.exitCode=1; }
+}
