@@ -2,6 +2,13 @@
 
 三栏对话界面，支持多智能体选择、Codex / Claude Code / WorkBuddy 真实回复、上下文追问、流程编排和结果预览。
 
+## 添加智能体与图片
+
+- **公网版** 点击右上「API 配置」，或「＋ 添加智能体」直接选择模型、职责和 Key。角色名称仅用来组织分工。公网版把用户消息、已完成的回复、角色和步骤任务发送给所选模型，不会远程操纵本机 App。不同角色可以共享同一个底层模型。
+- **图片** 可在输入框粘贴或按「＋ 图片」，一次最多 4 张 PNG、JPEG 或 WebP，每张最多 12 MB。发送前会缩放到最长边 1920 像素并转为 JPEG。使用支持图片的 API，例如 deepseek-flash。图片会发送给本轮所有执行者，发送后在当前浏览器 IndexedDB 保留，点击历史缩略图可重新附加。本地 CLI 目前只接收文字。
+- **会员 / 本机 Agent** 提供文字复制和外部回复导入。ChatGPT 会员不含 API 额度。已获 Codex 权限的账号可在本机登录 Codex CLI 后使用本地版。导入的内容会标明手动来源。
+- **本机 DSH** 下载 [最新版源码](https://github.com/Ray-ming421/agent-desk/archive/refs/heads/main.zip) 并解压，安装 Node.js 20+，在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 中启用 dsh 命令并完成模型配置。先确认终端运行 `dsh headless --help` 正常，再在项目目录运行 `npm start`，访问 http://127.0.0.1:4318/ ，点击「＋ 添加智能体 → DeepSeek Harness · DSH」。如命令在其他位置，可设置 AGENT_DESK_DSH_BIN 指向官方可执行文件。此模式使用 headless、read-only 和 never 参数，保留 DSH 自身配置及会话策略。请确认本机插件权限，避免发送机密资料。DSH 模型费用遵循本机配置。
+
 ## 团队工作台 2.0
 
 - 在输入框键入 @，用方向键和回车选择智能体。选择「所有人」可并行提问，有真实服务时只选已连接的服务。

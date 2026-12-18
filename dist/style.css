@@ -122,3 +122,19 @@ header>div{gap:6px}
 #keyError{color:#9f3e33;font-size:13px}
 #byokDialog .notice{font-size:11px;line-height:1.5;padding:9px}
 .byok-quick button{color:#48694f}
+#byokConfig,#addAgent,#attach,#quickAdd button,#reuseNew,#accessHelp{padding:7px 10px;color:#21573d;border-radius:8px;background:#e8f3eb;font-size:12px;white-space:nowrap}
+#byokConfig{background:#285e43;color:#fff;padding:9px 14px;font-weight:600}
+#accessHelp{margin-left:auto;padding:3px 6px}
+#agentDialog,#transfer{max-height:90dvh;overflow:auto}
+#quickAdd{display:flex;gap:6px;flex-wrap:wrap}
+#newModel:empty{display:none}
+#transfer textarea{width:100%;resize:vertical;font:inherit;border:1px solid #cedbd3;border-radius:8px;margin-top:6px;padding:8px}
+#transfer a{font-size:12px;color:#236247;text-decoration:underline}
+#addError{color:#ad462f;font-size:13px}
+#pictures{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-bottom:6px;color:#4a6857;font-size:12px}
+#pictures img{height:52px;width:60px;object-fit:cover;border-radius:7px;vertical-align:middle}
+[data-photo] img{display:block;max-width:125px;max-height:120px;border-radius:8px;margin:7px 6px 0 0}
+.composer-actions{gap:8px;justify-content:flex-start}
+#send{margin-left:auto}
+.chip-source{display:block;max-width:136px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+@media(max-width:850px){.agent-hint{display:flex}#addAgent{padding:7px;font-size:11px}.demo-tag{display:none}#byokConfig{padding:7px;font-size:11px}.agent-bar-heading{max-width:76px}.agent-list{padding-bottom:2px}#accessHelp{font-size:10px}.composer-actions #composerHint{display:none}}

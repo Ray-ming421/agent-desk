@@ -190,11 +190,12 @@ function renderMessages() {
   $("#messages").innerHTML = c.messages
     .map((m) => {
       if (m.role === "user")
-        return `<div class="user-message"><div class="user-bubble">${referenceLink(m, c)}${esc(m.text)}</div></div>`;
+        return `<div class="user-message"><div class="user-bubble">${referenceLink(m, c)}${esc(m.text)}${window.pictureHistory?.(m) || ""}</div></div>`;
       const a = agentFor(m);
       return `<article class="assistant-message" data-message="${m.id}"><div class="message-head">${icon(a)}<b>${esc(a.name)}</b><small>${m.status === "done" ? esc(window.replySource?.(m) || "演示回复") : esc(m.status || "等待执行")}</small></div>${m.task ? `<div class="step-label">${esc(m.task)}</div>` : ""}<div class="message-body">${m.status === "done" ? markdown(m.text) : esc(m.text || m.status || "等待执行…")}</div>${m.error ? `<div class="message-error">${esc(m.error)}</div>` : ""}<div class="message-actions">${m.status === "done" ? `<button data-save>加入成果</button>${m.kind === "review" ? "<button data-report>逐条采纳</button>" : ""}<button data-do="review">交叉审核</button><button data-do="revise">${m.kind === "review" ? "交回原作者完善" : "继续完善"}</button><button data-do="ask">引用追问</button>` : ""}<button data-preview="${m.id}">预览</button><button data-copy="${m.id}" ${m.status !== "done" ? "disabled" : ""}>复制</button></div></article>`;
     })
     .join("");
+  window.loadHistoryPictures?.();
   $("#messages").scrollTop = $("#messages").scrollHeight;
 }
 function renderPreview() {
@@ -319,14 +320,14 @@ $("#selectAll").onclick = () => {
   write("ad3-selected", [...selected]);
   renderAgents();
 };
-$("#addAgent").onclick = () => $("#agentDialog").showModal();
+$("#addAgent").onclick = () => prepareAgent();
 $("#agentForm").onsubmit = (e) => {
   e.preventDefault();
   const name = $("#agentName").value.trim(),
     role = $("#agentRole").value.trim();
-  if (!name) return toast("请输入名称");
+  if (!name) return;
   if (agents.some((a) => a.name.toLowerCase() === name.toLowerCase()))
-    return toast("该智能体名称已存在");
+    return ($("#addError").textContent = "名称已存在，请换一个名称");
   const a = {
     id: uid(),
     name,
@@ -336,6 +337,7 @@ $("#agentForm").onsubmit = (e) => {
     bg: "#f0ecf8",
     ink: "#8973a5",
   };
+  if (!configureNew(a)) return;
   agents.push(a);
   if (!multi) selected.clear();
   selected.add(a.id);
@@ -344,7 +346,9 @@ $("#agentForm").onsubmit = (e) => {
   $("#agentDialog").close();
   $("#agentForm").reset();
   renderAgents();
-  toast("已添加并勾选 " + name);
+  setMode("parallel");
+  if (window.agentLive(a)) checkBridge();
+  toast("已添加 " + name);
 };
 $("#newChat").onclick = newChat;
 $("#search").oninput = renderHistory;
@@ -833,6 +837,7 @@ let candidates = [],
   reportId = null,
   part = null;
 function resetDesk() {
+  window.resetPictures?.();
   reportId = null;
   previewTab = "doc";
   menu.hidden = true;
@@ -1212,7 +1217,8 @@ function openCycle() {
 }
 $("#cycle").onclick = openCycle;
 $("#runCycle").onclick = () => {
-  if (!$("#brief").value.trim()) return $("#brief").focus();
+  if (!$("#brief").value.trim() && !window.hasPictures?.())
+    return $("#brief").focus();
   const writer = $("#writer").value,
     critic = $("#critic").value;
   const draft = {

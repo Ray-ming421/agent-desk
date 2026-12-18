@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Agent Desk · 团队工作台</title>
-    <link rel="stylesheet" href="style.css?v=6" />
+    <link rel="stylesheet" href="style.css?v=7" />
   </head>
   <body>
     <aside class="sidebar">
@@ -33,7 +33,8 @@
           ><span class="divider">/</span><b id="chatTitle">新对话</b>
         </div>
         <div>
-          <span class="demo-tag">◌ 演示模式</span
+          <button id="byokConfig" hidden>⚙ API 配置</button
+          ><span class="demo-tag">◌ 演示模式</span
           ><button
             id="togglePreview"
             class="icon-button"
@@ -64,7 +65,7 @@
           ><input type="checkbox" id="liveEnabled" checked />
           使用真实本地回复</label
         ><button id="checkBridge">检查连接</button
-        ><button id="byokConfig" hidden>配置我的 API</button>
+        ><button id="accessHelp">会员 / 本机 Agent</button>
       </section>
       <div class="panels">
         <main class="chat-panel">
@@ -82,6 +83,14 @@
             <div id="handoff" hidden></div>
             <div id="recipientLine"></div>
             <div class="composer">
+              <div id="pictures" hidden></div>
+              <input
+                id="filePicker"
+                hidden
+                type="file"
+                multiple
+                accept="image/png,image/jpeg,image/webp"
+              />
               <div id="mentions" hidden></div>
               <textarea
                 id="prompt"
@@ -90,7 +99,9 @@
                 aria-label="消息内容"
               ></textarea>
               <div class="composer-actions">
-                <button id="at" title="指定智能体" type="button">@</button
+                <button id="attach" type="button" title="粘贴或选择图片">
+                  ＋ 图片</button
+                ><button id="at" title="指定智能体" type="button">@</button
                 ><span id="composerHint">所选智能体将收到完整对话</span
                 ><button id="stop" hidden>停止生成</button
                 ><button id="send" title="发送消息">发送</button>
@@ -133,12 +144,16 @@
         添加新的对话参与者，可复用本机 Codex、Claude Code 或 WorkBuddy 接口。
       </p>
       <form id="agentForm">
+        <div id="quickAdd">
+          <button type="button" id="deep">＋ DeepSeek API</button
+          ><button type="button" id="harness">DeepSeek Harness · DSH</button>
+        </div>
         <label
           >智能体名称<input
             id="agentName"
             required
             maxlength="40"
-            placeholder="例如：Gemini / 我的产品顾问" /></label
+            placeholder="例如：产品顾问、DeepSeek" /></label
         ><label
           >接入方式<select id="agentAdapter">
             <option value="demo">演示智能体（未接入）</option>
@@ -149,14 +164,64 @@
         ><label
           >职责描述<input
             id="agentRole"
-            maxlength="100"
+            maxlength="500"
             placeholder="例如：负责产品策略和需求分析"
         /></label>
-        <div class="notice">
+        <div id="newModel"></div>
+        <div id="addError" role="alert"></div>
+        <div class="notice" id="agentTip">
           新增后自动选中。选择本地接口时，任务通过本机服务发送给对应智能体。
         </div>
         <button type="submit" class="primary">添加智能体</button>
       </form>
+    </dialog>
+    <dialog id="transfer">
+      <div class="dialog-heading">
+        <h2>会员与本机 Agent</h2>
+        <button data-close="transfer">×</button>
+      </div>
+      <p>
+        ChatGPT 会员不含 API
+        额度。可手动转交给网页版，或在本地工作台使用已登录且有权限的 Codex CLI。
+      </p>
+      <p>
+        DeepSeek Harness（DSH）是独立应用。已安装 dsh
+        命令时，可在新版本地工作台添加 DSH。公网版的 DeepSeek API 仅调用模型。
+      </p>
+      <div class="docActions">
+        <a href="http://127.0.0.1:4318/" target="_blank" rel="noopener"
+          >打开已启动的本地版</a
+        ><a
+          href="https://github.com/Ray-ming421/agent-desk#readme"
+          target="_blank"
+          rel="noopener"
+          >安装说明</a
+        >
+      </div>
+      <label
+        >手动转交给<select id="manualTarget">
+          <option>ChatGPT</option>
+          <option>DeepSeek Harness</option>
+        </select></label
+      >
+      <label
+        >待复制的文字（可删减，不自动发送图片）<textarea
+          id="transferText"
+          rows="4"
+        ></textarea>
+      </label>
+      <div class="docActions">
+        <button id="copyTask">复制任务</button
+        ><a
+          id="externalApp"
+          target="_blank"
+          rel="noopener noreferrer"
+          href="https://chatgpt.com/"
+          >打开 ChatGPT</a
+        >
+      </div>
+      <label>粘贴外部回复<textarea id="manualReply" rows="4"></textarea></label>
+      <button id="importReply" class="primary">加入当前对话</button>
     </dialog>
     <dialog id="connectionDialog">
       <div class="dialog-heading">
@@ -242,7 +307,7 @@
       <button class="primary" id="runCycle">开始协作</button>
     </dialog>
     <div id="toast" role="status"></div>
-    <script src="app.js?v=6"></script>
-    <script src="bridge-client.js?v=6"></script>
+    <script src="app.js?v=7"></script>
+    <script src="bridge-client.js?v=7"></script>
   </body>
 </html>

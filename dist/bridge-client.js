@@ -7,7 +7,9 @@ const isLocal = location.hostname === "127.0.0.1";
 /* 公网版：每个智能体各自保存一份自己的模型 API 配置（不同模型可用不同 Key） */
 const BYOK_KEY = "ad-byok-agents";
 const byokCapable = (adapter) =>
-  ["claude-code", "codex", "workbuddy", "trae", "chatgpt"].includes(adapter);
+  ["api", "claude-code", "codex", "workbuddy", "trae", "chatgpt"].includes(
+    adapter,
+  );
 function byokMap() {
   try {
     const m = read(BYOK_KEY, {});
@@ -100,6 +102,10 @@ if (isLocal) {
   } catch {}
 }
 
+if (!isLocal)
+  agents = agents.map((a) =>
+    a.adapter === "demo" || !a.adapter ? { ...a, adapter: "api" } : a,
+  );
 function serviceFor(a) {
   if (isLocal)
     return (
@@ -113,7 +119,7 @@ function serviceFor(a) {
     provider: "我的 API",
     model: cfg?.model || "自定义模型",
     reason:
-      "请先点击「配置我的 API」，为「" +
+      "请先点击「API 配置」，为「" +
       (a?.name || "该智能体") +
       "」填写你自己的模型 Key（不使用站主密钥）",
   };
@@ -123,29 +129,51 @@ window.agentLive = (a) =>
   !!serviceFor(a)?.available && (isLocal ? $("#liveEnabled").checked : true);
 window.agentState = (a) =>
   window.agentLive(a)
-    ? "真实"
+    ? isLocal
+      ? "本机 CLI"
+      : "API · " + byokFor(a).model
     : isLocal
-      ? a?.adapter === "trae"
-        ? "账号受限"
-        : a?.adapter === "chatgpt"
-          ? "未接入"
-          : a?.adapter === "codex"
-            ? "待连接"
-            : a?.adapter === "workbuddy"
-              ? "未连接"
-              : "演示"
+      ? a?.adapter === "dsh"
+        ? "待连接"
+        : a?.adapter === "trae"
+          ? "账号受限"
+          : a?.adapter === "chatgpt"
+            ? "未接入"
+            : a?.adapter === "codex"
+              ? "待连接"
+              : a?.adapter === "workbuddy"
+                ? "未连接"
+                : "演示"
       : byokCapable(a?.adapter)
         ? "待配置"
         : "演示";
 window.replySource = (m) =>
-  ["claude-code", "workbuddy", "trae", "codex", "chatgpt"].includes(m.source)
-    ? "真实回复 · " +
-      (m.model || m.provider || (isLocal ? "本地模型" : "我的 API"))
-    : "演示回复";
+  m.source === "manual"
+    ? "手动导入"
+    : [
+          "api",
+          "dsh",
+          "claude-code",
+          "workbuddy",
+          "trae",
+          "codex",
+          "chatgpt",
+        ].includes(m.source)
+      ? (isLocal ? "本机 CLI · " : "模型 API · ") +
+        (m.model || m.provider || (isLocal ? "本地模型" : "我的 API"))
+      : "演示回复";
 
 const originalRenderAgents = renderAgents;
 renderAgents = function () {
   originalRenderAgents();
+  if (!multi)
+    $("#agents .selected")?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
+  $("#byokConfig").disabled = busy;
+  $("#accessHelp").disabled = busy;
+  $("#attach").disabled = busy;
   $("#liveEnabled").disabled = busy;
   $("#stop").hidden = !busy;
   if (focusTask) {
@@ -161,7 +189,7 @@ renderAgents = function () {
   $("#prompt").placeholder =
     focusTask && focusTask.kind !== "ask"
       ? "可补充要求，或直接发送…"
-      : "输入任务，@ 指定智能体…";
+      : "输入任务、粘贴图片，@ 指定智能体…";
 };
 
 async function checkBridge() {
@@ -228,17 +256,6 @@ async function checkBridge() {
     if (dlgText)
       dlgText.textContent =
         "公网版所有智能体都通过你本机浏览器里配置的模型 API 回复，不会使用站主密钥。每个智能体可以配置不同的接口地址、Key 和模型；无配置时可演示，已有配置时请选已配置的智能体。";
-    const adapterSel = $("#agentAdapter");
-    if (adapterSel) {
-      const labels = {
-        demo: "演示智能体（未接入）",
-        "claude-code": "用我的模型 API · 深度分析角色",
-        codex: "用我的模型 API · 工程实践角色",
-        workbuddy: "用我的模型 API · 协作执行角色",
-      };
-      for (const opt of adapterSel.options)
-        if (labels[opt.value]) opt.textContent = labels[opt.value];
-    }
   }
   if (
     !multi &&
@@ -256,8 +273,8 @@ async function checkBridge() {
   renderAgents();
 }
 
-async function callLocalAgent(r, signal) {
-  if (!isLocal) return callByokAgent(r, signal);
+async function callLocalAgent(r, signal, images) {
+  if (!isLocal) return callByokAgent(r, signal, images);
   const service =
     bridge.agents?.[r.source] ||
     (r.source === "claude-code"
@@ -317,12 +334,12 @@ async function callLocalAgent(r, signal) {
 
 /* 公网版：用访问者自己的 OpenAI 兼容接口（DeepSeek / OpenAI / 其他兼容服务）流式回复。
    Key 只存在访问者本机浏览器的 localStorage，直接发往访问者填写的接口地址。 */
-async function callByokAgent(r, signal) {
+async function callByokAgent(r, signal, images) {
   const a = agentFor(r);
   const cfg = byokFor(a);
   if (!cfg)
     throw Error(
-      "请先点击「配置我的 API」，为「" + a.name + "」填写你自己的模型 Key",
+      "请先点击「API 配置」，为「" + a.name + "」填写你自己的模型 Key",
     );
   const base = cfg.baseUrl.trim().replace(/\/+$/, "");
   const endpoint = /\/chat\/completions$/.test(base)
@@ -353,7 +370,18 @@ async function callByokAgent(r, signal) {
             (a.role || "协助分析问题") +
             "。下面会给出当前对话上下文、用户消息和本步骤任务，请严格按角色职责直接回答，使用中文。",
         },
-        { role: "user", content: r.input },
+        {
+          role: "user",
+          content: images.length
+            ? [
+                { type: "text", text: r.input },
+                ...images.map((x) => ({
+                  type: "image_url",
+                  image_url: { url: x.url },
+                })),
+              ]
+            : r.input,
+        },
       ],
     }),
   });
@@ -460,7 +488,10 @@ send = async function (cycle) {
   }
   const work = focusTask;
   $("#mentions").hidden = true;
-  const extra = $("#prompt").value.trim();
+  if (pendingImages) return toast("图片处理中，请稍候");
+  const images = pictures.slice();
+  const extra =
+    $("#prompt").value.trim() || (images.length ? "请分析所附图片。" : "");
   const kind = focusTask?.kind,
     src = focusTask?.src;
   if (kind === "review" && selected.has(src.agentId))
@@ -493,6 +524,18 @@ send = async function (cycle) {
         : agents
             .filter((a) => selected.has(a.id))
             .map((a) => ({ id: uid(), agentId: a.id, task: "", deps: [] })));
+  if (images.length) {
+    const unsupported = targets
+      .map((s) => agents.find((a) => a.id === s.agentId))
+      .find((a) => !supportsPhoto(a));
+    if (unsupported) {
+      if (cycle) $("#cycleDialog").close();
+      return toast(
+        unsupported.name +
+          " 未配置可用的识图 API，请切换到视觉模型。图片已保留",
+      );
+    }
+  }
   const blocked = targets
     .map((s) => agents.find((a) => a.id === s.agentId))
     .find(
@@ -502,6 +545,14 @@ send = async function (cycle) {
         (isLocal ? $("#liveEnabled").checked : agents.some(agentLive)) &&
         !serviceFor(a)?.available,
     );
+  if (blocked && !isLocal && !cycle) {
+    openByok();
+    rows()
+      .find((r) => r.dataset.agent === blocked.id)
+      ?.scrollIntoView({ block: "center" });
+    $("#keyError").textContent = "请先配置 " + blocked.name;
+    return;
+  }
   if (blocked)
     return toast(
       serviceFor(blocked)?.reason || blocked.name + " 尚未连接，请检查本地服务",
@@ -520,7 +571,21 @@ send = async function (cycle) {
     chats.unshift(c);
     currentId = c.id;
   }
-  c.messages.push({ id: uid(), role: "user", text, ref: src?.id, kind });
+  for (const { id, url } of images) {
+    cache.set(id, url);
+    pictureStore("readwrite", (s) => s.put(url, id)).catch(() =>
+      toast("图片只能在当前页面查看"),
+    );
+  }
+  c.messages.push({
+    id: uid(),
+    role: "user",
+    text,
+    ref: src?.id,
+    kind,
+    photos: images.map((i) => i.id),
+  });
+  resetPictures();
   focusTask = null;
   const context = messageContext(
     work?.reviewId
@@ -618,7 +683,7 @@ send = async function (cycle) {
                 .join("");
             renderMessages();
             if (r.source !== "demo") {
-              await callLocalAgent(r, signal);
+              await callLocalAgent(r, signal, images);
             } else {
               await new Promise((resolve) =>
                 setTimeout(resolve, 500 + i * 120),
@@ -691,7 +756,7 @@ const catalog = [
   [
     "DeepSeek",
     "https://api.deepseek.com/v1",
-    ["deepseek-v4-flash", "deepseek-v4-pro"],
+    ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro"],
   ],
   [
     "Anthropic",
@@ -754,7 +819,7 @@ function renderByokList() {
       ? match < 0
         ? "other"
         : match + "/" + old.model
-      : preferred + "/" + catalog[preferred][2][0];
+      : a.preferredModel || preferred + "/" + catalog[preferred][2][0];
     if (old) {
       key.value = old.apiKey;
       url.value = old.baseUrl;
@@ -835,8 +900,13 @@ function openByok() {
   renderByokList();
   $("#byokDialog").showModal();
   $("#byokList").scrollTop = 0;
+  if (selected.size === 1)
+    rows()
+      .find((r) => selected.has(r.dataset.agent))
+      ?.scrollIntoView({ block: "nearest" });
 }
 $("#byokConfig").onclick = openByok;
+
 $("#byokDialog").addEventListener("close", () =>
   $("#byokList").replaceChildren(),
 );
@@ -893,7 +963,7 @@ $("#connections").onclick = () => {
           ? window.agentLive(a)
             ? "已连接 · 我的 API · " + esc(s?.model || "自定义模型")
             : byokCapable(a.adapter)
-              ? "未配置 · 演示模式，点击「配置我的 API」填写"
+              ? "未配置 · 演示模式，点击「API 配置」填写"
               : "未连接 · 演示配置"
           : window.agentLive(a)
             ? "已连接 · " + esc(s.provider) + " · " + esc(s.model || "默认模型")
@@ -908,7 +978,7 @@ $("#connections").onclick = () => {
       })
       .join("") +
     (hosted
-      ? `<button type="button" id="connByok" class="primary" style="margin-top:12px">配置我的 API</button>`
+      ? `<button type="button" id="connByok" class="primary" style="margin-top:12px">API 配置</button>`
       : "");
   if ($("#connByok"))
     $("#connByok").onclick = () => {
@@ -933,6 +1003,313 @@ for (const chat of chats)
       message.status = "已中断";
       message.error = "上次连接已结束，可重新发送任务";
     }
+function prepareAgent() {
+  $("#agentForm").reset();
+  $("#addError").textContent = "";
+  $("#agentDialog p").textContent = isLocal
+    ? "选择已安装的命令行智能体。请先完成对应应用的登录或模型配置。"
+    : "可以创建任意名称的角色，使用自己的模型 API。需要本机应用时请选择 DSH 了解接入方式。";
+  const adapter = $("#agentAdapter");
+  if (isLocal) {
+    if (!adapter.querySelector("[value=dsh]"))
+      adapter.prepend(new Option("本机 DeepSeek Harness（DSH）", "dsh"));
+    adapter.value = "dsh";
+    $("#deep").hidden = true;
+    $("#agentTip").textContent =
+      "DSH 使用 headless 只读模式。未安装时请先在 DeepSeek Harness 中启用 dsh 命令并重启本地工作台。";
+  } else {
+    adapter.replaceChildren(new Option("个人模型 API", "api"));
+    $("#newModel").innerHTML =
+      `<label>模型<select id="newChoice"></select></label><div class="autoUrl" id="newBase"></div><div id="otherModel" hidden><label>兼容接口地址<input type="url" id="otherURL"></label><label>模型 ID<input id="otherID"></label></div><label>API Key<input type="password" id="newKey" autocomplete="new-password" placeholder="可稍后在顶部 API 配置中填写"></label><button id="reuseNew" type="button" hidden></button>`;
+    const sel = $("#newChoice");
+    catalog.forEach(([name, base, models], i) =>
+      models.forEach((m) => sel.add(new Option(name + " · " + m, i + "/" + m))),
+    );
+    sel.add(new Option("自定义兼容接口", "other"));
+    let last;
+    sel.onchange = () => {
+      const base = catalog[sel.value.split("/")[0]]?.[1];
+      if (base !== last) $("#newKey").value = "";
+      last = base;
+      $("#otherModel").hidden = !!base;
+      $("#newBase").textContent = base
+        ? "自动匹配 · " + base
+        : "请确认接口可信";
+      const reuse = agents.find((a) => base && byokFor(a)?.baseUrl === base);
+      $("#reuseNew").hidden = !reuse;
+      if (reuse) {
+        $("#reuseNew").textContent = "使用 " + reuse.name + " 的同一服务商 Key";
+        $("#reuseNew").onclick = () =>
+          ($("#newKey").value = byokFor(reuse).apiKey);
+      }
+    };
+    $("#otherURL").oninput = () => ($("#newKey").value = "");
+    sel.onchange();
+    $("#agentTip").textContent =
+      "角色名与实际模型相互独立。这里不会启动同名软件。";
+  }
+  $("#agentDialog").showModal();
+}
+$("#agentDialog").addEventListener("close", () =>
+  $("#newModel").replaceChildren(),
+);
+$("#deep").onclick = () => {
+  $("#agentName").value = "DeepSeek";
+  $("#newChoice").value = "1/deepseek-flash";
+  $("#newChoice").onchange();
+  $("#newKey").focus();
+};
+$("#harness").onclick = () => {
+  if (isLocal) {
+    $("#agentName").value = "DSH";
+    $("#agentAdapter").value = "dsh";
+    return;
+  }
+  $("#agentDialog").close();
+  openTransfer("DeepSeek Harness");
+};
+function configureNew(a) {
+  if (isLocal) {
+    if (a.adapter === "dsh" && !bridge.agents?.dsh?.available) {
+      $("#addError").textContent =
+        "未检测到 DSH。请在 DeepSeek Harness 中启用 dsh 命令并重启本地工作台。";
+      return false;
+    }
+    return true;
+  }
+  const [i, m] = $("#newChoice").value.split("/");
+  const model = m || $("#otherID").value.trim(),
+    baseUrl = m ? catalog[i][1] : $("#otherURL").value.trim(),
+    apiKey = $("#newKey").value.trim();
+  a.preferredModel = $("#newChoice").value;
+  if (!apiKey && m) return true;
+  if (!apiKey || !model || !/^https:\/\//i.test(baseUrl)) {
+    $("#addError").textContent = "自定义接口请填写 HTTPS 地址、模型 ID 和 Key";
+    return false;
+  }
+  try {
+    localStorage.setItem(
+      BYOK_KEY,
+      JSON.stringify({ ...byokMap(), [a.id]: { model, baseUrl, apiKey } }),
+    );
+    return true;
+  } catch {
+    $("#addError").textContent = "浏览器存储失败，请检查可用空间";
+    return false;
+  }
+}
+function openTransfer(name) {
+  if (busy) return;
+  $("#manualTarget").value = name;
+  $("#manualTarget").onchange();
+  const src = focusTask?.src;
+  $("#transferText").value = [
+    focusTask?.version
+      ? activeChat()?.versions?.[focusTask.version - 1]?.text
+      : src
+        ? "参考内容：" + (focusTask.quote || src.text)
+        : "",
+    focusTask?.instructions || actions[focusTask?.kind]?.[1],
+    $("#prompt").value,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  $("#manualReply").value = "";
+  $("#transfer").showModal();
+}
+$("#accessHelp").onclick = () => openTransfer("ChatGPT");
+$("#manualTarget").onchange = () =>
+  ($("#externalApp").hidden = $("#manualTarget").value !== "ChatGPT");
+$("#copyTask").onclick = async () => {
+  const input = $("#transferText");
+  input.select();
+  try {
+    await navigator.clipboard.writeText(input.value);
+    $("#copyTask").textContent = "已复制";
+  } catch {
+    $("#copyTask").textContent = "请按 Ctrl / ⌘ + C";
+  }
+  setTimeout(() => ($("#copyTask").textContent = "复制任务"), 2000);
+};
+$("#importReply").onclick = () => {
+  const task = $("#transferText").value.trim(),
+    text = $("#manualReply").value.trim(),
+    name = $("#manualTarget").value;
+  if (!text) return $("#manualReply").focus();
+  let c = activeChat();
+  if (!c) {
+    c = { id: uid(), title: (task || text).slice(0, 70), messages: [] };
+    chats.unshift(c);
+    currentId = c.id;
+  }
+  if (task) c.messages.push({ id: uid(), role: "user", text: task });
+  c.messages.push({
+    id: uid(),
+    role: "assistant",
+    name,
+    agentId: name === "ChatGPT" ? name : "manual-dsh",
+    source: "manual",
+    input: task,
+    text,
+    status: "done",
+    kind: focusTask?.kind,
+    ref: focusTask?.src.id,
+  });
+  focusTask = null;
+  $("#prompt").value = "";
+  $("#transfer").close();
+  persist();
+  renderMessages();
+  renderHistory();
+  renderAgents();
+};
+let pictures = [],
+  pendingImages = 0,
+  pictureSession = 0;
+const cache = new Map();
+let dbPromise;
+function pictureStore(mode, action) {
+  if (!dbPromise)
+    dbPromise = new Promise((resolve, reject) => {
+      const r = indexedDB.open("agent-desk-photos", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("photos");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+  return dbPromise.then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const t = db.transaction("photos", mode),
+          r = action(t.objectStore("photos"));
+        t.oncomplete = () => resolve(r.result);
+        t.onabort = () => reject(t.error);
+      }),
+  );
+}
+function resetPictures() {
+  pictureSession++;
+  pictures = [];
+  drawPictures();
+}
+window.resetPictures = resetPictures;
+window.hasPictures = () => pictures.length > 0;
+function drawPictures() {
+  const tray = $("#pictures");
+  tray.hidden = !pictures.length && !pendingImages;
+  tray.innerHTML =
+    pictures
+      .map(
+        ({ id, url }) =>
+          `<button type="button" data-remove="${id}" title="移除图片"><img src="${url}" alt="待发送的图片"> ×</button>`,
+      )
+      .join("") +
+    (pendingImages ? "处理中…" : "<small>仅随本轮发给全部执行者</small>");
+}
+$("#pictures").onclick = (e) => {
+  const id = e.target.closest("[data-remove]")?.dataset.remove;
+  if (!id) return;
+  pictures = pictures.filter((x) => x.id !== id);
+  drawPictures();
+};
+window.pictureHistory = (m) =>
+  (m.photos || [])
+    .map(
+      (id) =>
+        `<button data-photo="${esc(id)}" title="再次附加到输入框"><img alt="本轮图片" /></button>`,
+    )
+    .join("");
+window.loadHistoryPictures = () =>
+  document.querySelectorAll("[data-photo]").forEach(async (b) => {
+    const id = b.dataset.photo;
+    try {
+      const url =
+        cache.get(id) || (await pictureStore("readonly", (s) => s.get(id)));
+      if (!/^data:image\/(png|webp|jpeg);base64,/.test(url)) throw Error();
+      cache.set(id, url);
+      b.querySelector("img").src = url;
+      b.onclick = () => {
+        if (!busy && pictures.length + pendingImages < 4) {
+          pictures.push({ id: uid(), url });
+          drawPictures();
+        }
+      };
+    } catch {
+      b.textContent = "图片已不可用";
+    }
+  });
+async function addPhotos(files) {
+  if (busy) return toast("请等待当前回复结束");
+  const session = pictureSession;
+  for (const f of files) {
+    if (session !== pictureSession) return;
+    if (pictures.length + pendingImages >= 4)
+      return toast("每轮最多附加 4 张图片");
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type) || f.size > 12 * 1024 * 1024) {
+      toast("请使用不超过 12 MB 的 PNG、JPEG 或 WebP");
+      continue;
+    }
+    pendingImages++;
+    drawPictures();
+    try {
+      const image = await createImageBitmap(f);
+      const canvas = document.createElement("canvas"),
+        scale = Math.min(1, 1920 / Math.max(image.width, image.height));
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      image.close();
+      const url = canvas.toDataURL("image/jpeg", 0.9),
+        id = uid();
+      if (session !== pictureSession) continue;
+      pictures.push({ url, id });
+    } catch {
+      toast("图片读取失败，请尝试其他图片");
+    } finally {
+      pendingImages--;
+      drawPictures();
+    }
+  }
+}
+$("#attach").onclick = () => $("#filePicker").click();
+$("#filePicker").onchange = (e) => {
+  addPhotos([...e.target.files]);
+  e.target.value = "";
+};
+$("#prompt").addEventListener("paste", (e) => {
+  const files = Array.from(e.clipboardData.files).filter((f) =>
+    f.type.startsWith("image/"),
+  );
+  if (files.length) {
+    e.preventDefault();
+    addPhotos(files);
+  }
+});
+function supportsPhoto(a) {
+  if (isLocal) return false;
+  const cfg = byokFor(a);
+  if (!cfg) return false;
+  let host;
+  try {
+    host = new URL(cfg.baseUrl).hostname;
+  } catch {
+    return false;
+  }
+  if (host === "api.deepseek.com")
+    return ["deepseek-flash", "deepseek-v4-flash-vision-exp"].includes(
+      cfg.model,
+    );
+  if (host === "dashscope.aliyuncs.com") return cfg.model.includes("vl");
+  if (
+    host === "api.hunyuan.cloud.tencent.com" ||
+    host === "ark.cn-beijing.volces.com"
+  )
+    return false;
+  return true;
+}
+
 checkBridge();
 
 $("#flowSteps").addEventListener("input", (event) => {

@@ -1,3 +1,4 @@
+import { runDsh, dshEnvironment } from './dsh.mjs';
 import http from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -10,7 +11,7 @@ import { runClaude } from './claude.mjs';
 import { runCodex, codexEnvironment } from './codex.mjs';
 import { runWorkBuddy, workBuddyEnvironment } from './workbuddy.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export async function createBridge({ port = 4318, command = process.env.AGENT_DESK_CLAUDE_BIN || (existsSync('/opt/homebrew/bin/claude') ? '/opt/homebrew/bin/claude' : 'claude'), runner = runClaude, runtime = resolve(root, '.local/runtime'), timeoutMs = 180000, codexRunner = runCodex, codexCommand = process.env.AGENT_DESK_CODEX_BIN || (existsSync('/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex') ? '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex' : 'codex'), workbuddyRunner = runWorkBuddy, workbuddyScript = process.env.AGENT_DESK_WORKBUDDY_SCRIPT || '/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy' } = {}) {
+export async function createBridge({ port = 4318, command = process.env.AGENT_DESK_CLAUDE_BIN || (existsSync('/opt/homebrew/bin/claude') ? '/opt/homebrew/bin/claude' : 'claude'), runner = runClaude, runtime = resolve(root, '.local/runtime'), timeoutMs = 180000, dshRunner=runDsh,dshCommand=process.env.AGENT_DESK_DSH_BIN||[resolve(homedir(),".local/bin/dsh"),"/opt/homebrew/bin/dsh","/usr/local/bin/dsh"].find(x=>existsSync(x))||"dsh",codexRunner = runCodex, codexCommand = process.env.AGENT_DESK_CODEX_BIN || (existsSync('/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex') ? '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex' : 'codex'), workbuddyRunner = runWorkBuddy, workbuddyScript = process.env.AGENT_DESK_WORKBUDDY_SCRIPT || '/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy' } = {}) {
   await mkdir(runtime, { recursive: true, mode: 0o700 });
   const token = randomBytes(32).toString('hex');
   const secrets = Object.entries(process.env).filter(([k,v]) => /TOKEN|SECRET|API_KEY/.test(k) && v?.length > 8).map(([,v])=>v);
@@ -24,7 +25,13 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
   const traePath=resolve(root,'.local/trae/bin/traecli');
   let codexVersion='',codexInstalled=false,codexLoggedIn=false;
   try{codexVersion=execFileSync(codexCommand,['--version'],{encoding:'utf8',env:codexEnvironment(),timeout:5000,stdio:['ignore','pipe','ignore']}).trim();codexInstalled=true;const login=spawnSync(codexCommand,['login','status'],{env:codexEnvironment(),timeout:5000,stdio:'ignore'});codexLoggedIn=login.status===0;}catch{}
+  let dshAvailable=false;
+  try{
+    const help=execFileSync(dshCommand,['--help'],{env:dshEnvironment(),timeout:4000,encoding:'utf8',stdio:['ignore','pipe','ignore']})
+    dshAvailable=help.includes('headless')&&help.includes('profile')
+  }catch{}
   const services={
+    'dsh':{available:dshAvailable,installed:dshAvailable,label:'DSH',provider:'DeepSeek Harness',model:'DSH 本机配置',endpoint:'/api/dsh',reason:dshAvailable?'':'未检测到 DeepSeek Harness 的 dsh headless 命令，请安装并重启本地工作台'},
     'codex':{available:codexInstalled&&codexLoggedIn,installed:codexInstalled,version:scrub(codexVersion),provider:'OpenAI · Codex',model:'Codex默认模型',label:'Codex',endpoint:'/api/codex',reason:!codexInstalled?'未找到 Codex CLI':!codexLoggedIn?'Codex 尚未登录或登录已失效，请在终端完成 codex login':''},
     'chatgpt':{available:false,installed:false,provider:'ChatGPT',model:'',label:'ChatGPT',endpoint:'/api/chatgpt',reason:'ChatGPT 独立服务尚未接入；当前可使用已登录的 Codex'},
     'claude-code':{available,installed:available,version:scrub(version),provider,model:scrub(configuredModel),label:'Claude Code',endpoint:'/api/claude',reason:available?'':'未找到 Claude Code'},
@@ -42,9 +49,9 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
     if ((req.headers.origin && req.headers.origin !== origin) || (req.headers['sec-fetch-site'] && !['same-origin','none'].includes(req.headers['sec-fetch-site']))) return json(res,403,{error:'仅接受本地工作台同源请求'});
     const url = new URL(req.url, origin);
     if (req.method === 'GET' && url.pathname === '/api/status') return json(res,200,{service:'agent-desk-bridge',available:Object.values(services).some(s=>s.available),version:scrub(version),provider,model:scrub(configuredModel),mode:'conversation',running,agents:services});
-    if (req.method === 'POST' && ['/api/claude','/api/workbuddy','/api/trae','/api/codex','/api/chatgpt'].includes(url.pathname)) {
+    if (req.method === 'POST' && ['/api/dsh','/api/claude','/api/workbuddy','/api/trae','/api/codex','/api/chatgpt'].includes(url.pathname)) {
       if (!cookieValid(req) || req.headers.origin !== origin || !/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return json(res,403,{error:'请从本地工作台发送请求'});
-      const key=({'/api/claude':'claude-code','/api/workbuddy':'workbuddy','/api/trae':'trae','/api/codex':'codex','/api/chatgpt':'chatgpt'})[url.pathname],service=services[key];
+      const key=({'/api/dsh':'dsh','/api/claude':'claude-code','/api/workbuddy':'workbuddy','/api/trae':'trae','/api/codex':'codex','/api/chatgpt':'chatgpt'})[url.pathname],service=services[key];
       if (!service.available) return json(res,503,{error:service.reason});
       if (running >= 3) return json(res,429,{error:'最多同时运行 3 个任务，请等待当前任务完成'});
       let body = '', bodySize = 0;
@@ -56,7 +63,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
       const send = event => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(event)+'\n'); };
       const heartbeat = setInterval(()=>send({type:'ping'}),10000);
       res.on('close',()=>{ if (!res.writableEnded) controller.abort(); });
-      try { const invoke=key==='workbuddy'?workbuddyRunner:key==='codex'?codexRunner:runner; const result=await invoke({prompt:data.prompt,cwd:runtime,command:key==='workbuddy'?process.execPath:key==='codex'?codexCommand:command,script:workbuddyScript,signal:controller.signal,timeoutMs,onEvent:e=>send({...e,...(e.text!==undefined?{text:scrub(e.text)}:{})})}); send({type:'done',text:scrub(result.text),model:scrub(result.model),provider:service.provider}); }
+      try { const invoke=key==='dsh'?dshRunner:key==='workbuddy'?workbuddyRunner:key==='codex'?codexRunner:runner; const result=await invoke({prompt:data.prompt,cwd:runtime,command:key==='dsh'?dshCommand:key==='workbuddy'?process.execPath:key==='codex'?codexCommand:command,script:workbuddyScript,signal:controller.signal,timeoutMs,onEvent:e=>send({...e,...(e.text!==undefined?{text:scrub(e.text)}:{})})}); send({type:'done',text:scrub(result.text),model:scrub(result.model),provider:service.provider}); }
       catch (error) { send({type:'error',code:error.code||'bridge_error',message:error.code?error.message:'本地服务执行失败，请重试'}); }
       finally { clearInterval(heartbeat); controllers.delete(controller); running--; if (!res.writableEnded) res.end(); }
       return;
