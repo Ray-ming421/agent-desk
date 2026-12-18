@@ -1,4 +1,4 @@
-import { runDsh, dshEnvironment } from './dsh.mjs';
+import { runDsh, runTrae, dshEnvironment } from './dsh.mjs';
 import http from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -22,7 +22,9 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
   try { version = execFileSync(command, ['--version'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore','pipe','ignore'] }).trim(); available = true; } catch {}
   let wbVersion='', wbInstalled=existsSync(workbuddyScript);
   if(wbInstalled)try{wbVersion=execFileSync(process.execPath,[workbuddyScript,'--version'],{encoding:'utf8',env:workBuddyEnvironment(),timeout:5000,stdio:['ignore','pipe','ignore']}).trim();}catch{wbInstalled=false;}
-  const traePath=resolve(root,'.local/trae/bin/traecli');
+  const traePath=process.env.AGENT_DESK_TRAE_BIN || (existsSync(resolve(root,'.local/trae/bin/traecli'))?resolve(root,'.local/trae/bin/traecli'):'traecli');
+  const traeStatus=spawnSync(traePath,['login','status'],{timeout:4000,encoding:'utf8'});
+  const traeLoggedIn=traeStatus.status===0 && !/not logged in/i.test(traeStatus.stdout+traeStatus.stderr);
   let codexVersion='',codexInstalled=false,codexLoggedIn=false;
   try{codexVersion=execFileSync(codexCommand,['--version'],{encoding:'utf8',env:codexEnvironment(),timeout:5000,stdio:['ignore','pipe','ignore']}).trim();codexInstalled=true;const login=spawnSync(codexCommand,['login','status'],{env:codexEnvironment(),timeout:5000,stdio:'ignore'});codexLoggedIn=login.status===0;}catch{}
   let dshAvailable=false;
@@ -36,7 +38,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
     'chatgpt':{available:false,installed:false,provider:'ChatGPT',model:'',label:'ChatGPT',endpoint:'/api/chatgpt',reason:'ChatGPT 独立服务尚未接入；当前可使用已登录的 Codex'},
     'claude-code':{available,installed:available,version:scrub(version),provider,model:scrub(configuredModel),label:'Claude Code',endpoint:'/api/claude',reason:available?'':'未找到 Claude Code'},
     'workbuddy':{available:wbInstalled,installed:wbInstalled,version:scrub(wbVersion),provider:'WorkBuddy',model:'沿用本机默认模型',label:'WorkBuddy',endpoint:'/api/workbuddy',reason:wbInstalled?'':'未找到 WorkBuddy 内置 CLI'},
-    'trae':{available:false,installed:existsSync(traePath),provider:'Trae',model:'',label:'Trae',endpoint:'/api/trae',reason:'当前个人账号不支持官方 CLI（仅企业旗舰版开放）'}
+    'trae':{available:traeLoggedIn,installed:!traeStatus.error,provider:'Trae',model:'',label:'Trae',endpoint:'/api/trae',reason:'请完成 TRAE CLI 登录，或用桌面转交'}
   };
   let running = 0;
   const controllers = new Set();
@@ -65,7 +67,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
       const send = event => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(event)+'\n'); };
       const heartbeat = setInterval(()=>send({type:'ping'}),10000);
       res.on('close',()=>{ if (!res.writableEnded) controller.abort(); });
-      try { const invoke=key==='dsh'?dshRunner:key==='workbuddy'?workbuddyRunner:key==='codex'?codexRunner:runner; const result=await invoke({prompt:data.prompt,cwd:runtime,command:key==='dsh'?dshCommand:key==='workbuddy'?process.execPath:key==='codex'?codexCommand:command,script:workbuddyScript,signal:controller.signal,timeoutMs,onEvent:e=>send({...e,...(e.text!==undefined?{text:scrub(e.text)}:{})})}); send({type:'done',text:scrub(result.text),model:scrub(result.model),provider:service.provider}); }
+      try { const invoke=key==='trae'?runTrae:key==='dsh'?dshRunner:key==='workbuddy'?workbuddyRunner:key==='codex'?codexRunner:runner; const result=await invoke({prompt:data.prompt,cwd:runtime,command:key==='trae'?traePath:key==='dsh'?dshCommand:key==='workbuddy'?process.execPath:key==='codex'?codexCommand:command,script:workbuddyScript,signal:controller.signal,timeoutMs,onEvent:e=>send({...e,...(e.text!==undefined?{text:scrub(e.text)}:{})})}); send({type:'done',text:scrub(result.text),model:scrub(result.model),provider:service.provider}); }
       catch (error) { send({type:'error',code:error.code||'bridge_error',message:error.code?error.message:'本地服务执行失败，请重试'}); }
       finally { clearInterval(heartbeat); controllers.delete(controller); running--; if (!res.writableEnded) res.end(); }
       return;

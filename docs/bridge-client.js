@@ -48,7 +48,7 @@ if (isLocal) {
                 role: "本地 WorkBuddy · 沿用当前账号与默认模型",
               }
             : a.id === "Trae"
-              ? { ...a, adapter: "trae", role: "个人账号暂不支持官方 CLI" }
+              ? { ...a, adapter: "trae", role: "TRAE 本机分析与审核" }
               : a,
   );
 } else {
@@ -136,7 +136,7 @@ window.agentState = (a) =>
       ? a?.adapter === "dsh"
         ? "待连接"
         : a?.adapter === "trae"
-          ? "账号受限"
+          ? "桌面转交"
           : a?.adapter === "chatgpt"
             ? "未接入"
             : a?.adapter === "codex"
@@ -212,7 +212,7 @@ async function checkBridge() {
       .map((s) => s.label);
     if (!ready.length && bridge.available) ready.push("Claude Code");
     $("#bridgeStatus").textContent = bridge.available
-      ? ready.join("、") + " 已连接 · Trae 个人账号暂不支持 CLI"
+      ? ready.join("、") + " 已连接" + (bridge.agents?.trae?.available?"":" · TRAE 可桌面转交")
       : "本地桥接未连接，请启动本地服务";
     $(".profile small").textContent = bridge.available
       ? "个人版 · 本地智能体"
@@ -485,6 +485,10 @@ send = async function (cycle) {
   if (!Array.isArray(cycle)) {
     cycle = null;
     if (mode === "parallel") parseAddress();
+  }
+  if(isLocal&&!cycle&&mode==="parallel"&&selected.size===1&&selected.has("Trae")&&!bridge.agents?.trae?.available){
+    if(hasPictures())return toast("请先移除附件，或在 TRAE 桌面中自行粘贴图片")
+    return openTransfer("TRAE")
   }
   const work = focusTask;
   $("#mentions").hidden = true;
@@ -968,7 +972,7 @@ $("#connections").onclick = () => {
           : window.agentLive(a)
             ? "已连接 · " + esc(s.provider) + " · " + esc(s.model || "默认模型")
             : a.adapter === "trae"
-              ? "个人账号受限 · 仅企业旗舰版支持 CLI"
+              ? "桌面转交可用 · CLI 登录后重启工作台可自动调用"
               : a.adapter === "chatgpt"
                 ? "独立服务未接入 · 可使用 Codex"
                 : a.adapter && a.adapter !== "demo"
@@ -1104,6 +1108,7 @@ function openTransfer(name) {
   $("#manualTarget").onchange();
   const src = focusTask?.src;
   $("#transferText").value = [
+    name==="TRAE"&&!src&&activeChat()?messageContext(activeChat()):"",
     focusTask?.version
       ? activeChat()?.versions?.[focusTask.version - 1]?.text
       : src
@@ -1118,8 +1123,12 @@ function openTransfer(name) {
   $("#transfer").showModal();
 }
 $("#accessHelp").onclick = () => openTransfer("ChatGPT");
-$("#manualTarget").onchange = () =>
-  ($("#externalApp").hidden = $("#manualTarget").value !== "ChatGPT");
+$("#manualTarget").onchange = () => {
+ const target=$("#manualTarget").value, link=$("#externalApp");
+ link.hidden=target==="DeepSeek Harness";
+ link.href=target==="TRAE"?"trae-cn://":"https://chatgpt.com/";
+ link.textContent="打开 "+target;
+};
 $("#copyTask").onclick = async () => {
   const input = $("#transferText");
   input.select();
@@ -1147,7 +1156,7 @@ $("#importReply").onclick = () => {
     id: uid(),
     role: "assistant",
     name,
-    agentId: name === "ChatGPT" ? name : "manual-dsh",
+    agentId: name === "TRAE" ? "Trae" : name === "ChatGPT" ? name : "manual-dsh",
     source: "manual",
     input: task,
     text,

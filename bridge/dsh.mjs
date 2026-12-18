@@ -11,7 +11,14 @@ export function dshEnvironment(env = process.env) {
     ),
   );
 }
-export function runDsh({
+export function runTrae(options) {
+  return runTextAgent({...options,label:'TRAE',args:['-a','never','exec','--sandbox','read-only','--skip-git-repo-check','--ephemeral','-']})
+}
+export function runDsh(options) {
+  return runTextAgent({...options,label:'DSH',args:['headless','--permission-mode','read-only','--approval-policy','never','-']})
+}
+function runTextAgent({
+  label,args,
   command = "dsh",
   cwd,
   prompt,
@@ -20,22 +27,14 @@ export function runDsh({
   prefixArgs = [],
 }) {
   return new Promise((resolve, reject) => {
-    const cancelled = new BridgeError("cancelled", "DSH 已停止");
+    const cancelled = new BridgeError("cancelled", label+" 已停止");
     if (signal?.aborted) return reject(cancelled);
     const child = spawn(
       command,
-      [
-        ...prefixArgs,
-        "headless",
-        "--permission-mode",
-        "read-only",
-        "--approval-policy",
-        "never",
-        "-",
-      ],
+      [...prefixArgs,...args],
       {
         cwd,
-        env: dshEnvironment(),
+        env: label==="DSH"?dshEnvironment():Object.fromEntries(Object.entries(dshEnvironment()).filter(([key])=>key!=="DEEPSEEK_API_KEY")),
         shell: false,
         detached: process.platform !== "win32",
         stdio: ["pipe", "pipe", "ignore"],
@@ -46,7 +45,7 @@ export function runDsh({
       finished = false;
     const stop = () => finish(cancelled);
     const timer = setTimeout(
-      () => finish(new BridgeError("timeout", "DSH 回复超时")),
+      () => finish(new BridgeError("timeout", label+" 回复超时")),
       timeoutMs,
     );
     function finish(error) {
@@ -63,17 +62,17 @@ export function runDsh({
           } catch {}
         reject(error);
       } else
-        resolve({ text: text.trim(), model: "DeepSeek Harness · 本机配置" });
+        resolve({ text: text.trim(), model: label+" · 本机配置" });
     }
     signal?.addEventListener("abort", stop, { once: true });
     child.on("error", () =>
-      finish(new BridgeError("dsh_start", "无法启动 dsh 命令")),
+      finish(new BridgeError("dsh_start", label+" 无法启动")),
     );
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (s) => {
       size += Buffer.byteLength(s);
       if (size > 4 * 1024 * 1024)
-        return finish(new BridgeError("output_limit", "DSH 回复过长"));
+        return finish(new BridgeError("output_limit", label+" 回复过长"));
       text += s;
     });
     child.on("close", (code) =>
@@ -81,8 +80,8 @@ export function runDsh({
         code === 0 && text.trim()
           ? null
           : new BridgeError(
-              "dsh_failed",
-              "DSH 未完成，请检查本机登录、模型及 headless 只读模式支持情况",
+              label.toLowerCase()+"_failed",
+              label+" 未完成，请检查本机 CLI 登录、权限和模型配置",
             ),
       ),
     );

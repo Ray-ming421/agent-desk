@@ -30,5 +30,5 @@ test('WorkBuddy route uses its adapter and Trae account restriction is explicit'
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(runtime,{recursive:true,force:true})});const base=`http://127.0.0.1:${server.address().port}`,page=await fetch(base),cookie=page.headers.get('set-cookie').split(';')[0];await page.text();const headers={Origin:base,'Content-Type':'application/json',Cookie:cookie};
  const status=await(await fetch(base+'/api/status')).json();assert.equal(status.agents.workbuddy.available,true);assert.equal(status.agents.trae.available,false);
  const response=await fetch(base+'/api/workbuddy',{method:'POST',headers,body:JSON.stringify({prompt:'审核上游方案'})});const events=(await response.text()).trim().split('\n').map(JSON.parse);assert.equal(events.at(-1).provider,'WorkBuddy');assert.equal(routed,'审核上游方案');
- const blocked=await fetch(base+'/api/trae',{method:'POST',headers,body:'{"prompt":"x"}'});assert.equal(blocked.status,503);assert.match((await blocked.json()).error,/个人账号/);
+ const blocked=await fetch(base+'/api/trae',{method:'POST',headers,body:'{"prompt":"x"}'});assert.equal(blocked.status,503);assert.match((await blocked.json()).error,/TRAE CLI/);
 });

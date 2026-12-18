@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Agent Desk · 团队工作台</title>
-    <link rel="stylesheet" href="style.css?v=7" />
+    <link rel="stylesheet" href="style.css?v=8" />
   </head>
   <body>
     <aside class="sidebar">
@@ -108,7 +108,7 @@
               </div>
             </div>
             <div class="composer-note">
-              Codex、Claude Code、WorkBuddy 支持真实调用；Trae 个人账号受限 ·
+              Codex、Claude Code、WorkBuddy 支持真实调用；TRAE 支持桌面转交 ·
               Enter 发送 · Shift + Enter 换行
             </div>
           </div>
@@ -200,7 +200,7 @@
       </div>
       <label
         >手动转交给<select id="manualTarget">
-          <option>ChatGPT</option>
+          <option>ChatGPT</option><option>TRAE</option>
           <option>DeepSeek Harness</option>
         </select></label
       >
@@ -230,8 +230,7 @@
       </div>
       <p>
         Codex、Claude Code 和 WorkBuddy 使用各自的本机登录与配置。ChatGPT
-        独立服务暂未接入。Trae 个人账号暂不支持官方
-        CLI；其他未接入智能体仍为演示。
+        独立服务暂未接入。TRAE 可通过已登录的 CLI 或桌面转交参与协作；其他未接入智能体仍为演示。
       </p>
       <div id="connectionList"></div>
     </dialog>
@@ -307,7 +306,7 @@
       <button class="primary" id="runCycle">开始协作</button>
     </dialog>
     <div id="toast" role="status"></div>
-    <script src="app.js?v=7"></script>
-    <script src="bridge-client.js?v=7"></script>
+    <script src="app.js?v=8"></script>
+    <script src="bridge-client.js?v=8"></script>
   </body>
 </html>
