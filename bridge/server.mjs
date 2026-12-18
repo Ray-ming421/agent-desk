@@ -31,6 +31,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
   let codexVersion='',codexInstalled=false,codexLoggedIn=false;
   try{codexVersion=execFileSync(codexCommand,['--version'],{encoding:'utf8',env:codexEnvironment(),timeout:5000,stdio:['ignore','pipe','ignore']}).trim();codexInstalled=true;const login=spawnSync(codexCommand,['login','status'],{env:codexEnvironment(),timeout:5000,stdio:'ignore'});codexLoggedIn=login.status===0;}catch{}
   const traeDesktop=probeDesktop();
+  const traeReason = desktop => traeLoggedIn ? '' : desktop ? '请完成 TRAE CLI 登录，或用桌面转交' : process.platform==='linux' ? '未检测到可调试的 TRAE：请用 启动工作台.sh 带调试端口启动 TRAE（--remote-debugging-port=9222），或完成 TRAE CLI 登录' : '未检测到 TRAE CLI：请运行 sh -c "$(curl -fsSL https://trae.cn/trae-cli/install_v2.sh)" 安装并登录，或用桌面转交';
   let dshAvailable=false;
   try{
     const help=execFileSync(dshCommand,['--help'],{env:dshEnvironment(),timeout:4000,encoding:'utf8',stdio:['ignore','pipe','ignore']})
@@ -42,7 +43,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
     'chatgpt':{available:false,installed:false,provider:'ChatGPT',model:'',label:'ChatGPT',endpoint:'/api/chatgpt',reason:'ChatGPT 独立服务尚未接入；当前可使用已登录的 Codex'},
     'claude-code':{available,installed:available,version:scrub(version),provider,model:scrub(configuredModel),label:'Claude Code',endpoint:'/api/claude',reason:available?'':'未找到 Claude Code'},
     'workbuddy':{available:wbInstalled,installed:wbInstalled,version:scrub(wbVersion),provider:'WorkBuddy',model:'沿用本机默认模型',label:'WorkBuddy',endpoint:'/api/workbuddy',reason:wbInstalled?'':'未找到 WorkBuddy 内置 CLI'},
-    'trae':{desktop:traeDesktop&&!traeLoggedIn,desktopReady:traeDesktop,cliReady:traeLoggedIn,available:traeLoggedIn||traeDesktop,installed:!traeStatus.error,provider:'Trae',model:'',label:'Trae',endpoint:'/api/trae',reason:traeLoggedIn?'':traeDesktop?'请完成 TRAE CLI 登录，或用桌面转交':'未检测到 TRAE CLI：请运行 sh -c "$(curl -fsSL https://trae.cn/trae-cli/install_v2.sh)" 安装并登录，或用桌面转交'}
+    'trae':{desktop:traeDesktop&&!traeLoggedIn,desktopReady:traeDesktop,cliReady:traeLoggedIn,available:traeLoggedIn||traeDesktop,installed:!traeStatus.error,provider:'Trae',model:'',label:'Trae',endpoint:'/api/trae',reason:traeReason(traeDesktop)}
   };
   let running = 0;
   const controllers = new Set();
@@ -56,7 +57,11 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
     const openingHome = req.method === 'GET' && ['/', '/index.html'].includes(url.pathname)
       && req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document';
     if (!openingHome && ((req.headers.origin && req.headers.origin !== origin) || (req.headers['sec-fetch-site'] && !['same-origin','none'].includes(req.headers['sec-fetch-site'])))) return json(res,403,{error:'仅接受本地工作台同源请求'});
-    if (req.method === 'GET' && url.pathname === '/api/status') return json(res,200,{service:'agent-desk-bridge',platform:process.platform,available:Object.values(services).some(s=>s.available),version:scrub(version),provider,model:scrub(configuredModel),mode:'conversation',running,agents:services});
+    if (req.method === 'GET' && url.pathname === '/api/status') {
+      // Linux 下 TRAE 可能在服务启动后才带调试端口启动，查询状态时实时探测一次
+      if(process.platform==='linux'&&!traeLoggedIn){ const d=probeDesktop(); const t=services.trae; t.desktopReady=d; t.desktop=d&&!traeLoggedIn; t.available=traeLoggedIn||d; t.reason=traeReason(d); }
+      return json(res,200,{service:'agent-desk-bridge',platform:process.platform,available:Object.values(services).some(s=>s.available),version:scrub(version),provider,model:scrub(configuredModel),mode:'conversation',running,agents:services});
+    }
     if (req.method === 'POST' && ['/api/dsh','/api/claude','/api/workbuddy','/api/trae','/api/codex','/api/chatgpt'].includes(url.pathname)) {
       if (!cookieValid(req) || req.headers.origin !== origin || !/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return json(res,403,{error:'请从本地工作台发送请求'});
       const key=({'/api/dsh':'dsh','/api/claude':'claude-code','/api/workbuddy':'workbuddy','/api/trae':'trae','/api/codex':'codex','/api/chatgpt':'chatgpt'})[url.pathname],service=services[key];

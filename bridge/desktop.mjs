@@ -1,16 +1,20 @@
 import {execFile,spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {fileURLToPath} from 'node:url'
+import {linuxDesktopReady,runLinuxDesktop} from './desktop_linux.mjs'
 const windows=process.platform==='win32'
 const program=windows?'powershell.exe':'/usr/bin/swift'
 const script=fileURLToPath(new URL(windows?'./desktop.ps1':'./desktop.swift',import.meta.url))
 const args=windows?['-NoProfile','-STA','-File',script]:[script]
 export function desktopReady(){
+ if(process.platform==='linux')return linuxDesktopReady()
  if(!windows&&process.platform!=='darwin')return false
  return spawnSync(program,[...args,windows?'-Probe':'--probe'],{encoding:'utf8',timeout:15000}).stdout?.trim()==='ready'
 }
 let active=false
-export async function runDesktop({prompt,signal,timeoutMs=180000}){
+export async function runDesktop(options){
+ if(process.platform==='linux')return runLinuxDesktop(options)
+ const {prompt,signal,timeoutMs=180000}=options
  if(active)throw Object.assign(Error('TRAE 桌面正在处理另一任务'),{code:'desktop_busy'})
  active=true
  try{

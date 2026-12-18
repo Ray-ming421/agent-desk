@@ -6,28 +6,51 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
-# Linux 没有 TRAE 桌面自动，TRAE 走官方 CLI（无界面）；首次使用引导安装与登录，之后 Agent Desk 自动调用，无需手动转交
-export PATH="$HOME/.local/bin:$PATH"
-if ! command -v traecli >/dev/null 2>&1; then
+# Linux 下 TRAE 通过调试端口做桌面自动化（不抢焦点、自动收发、无需手动转交）。
+# 未检测到调试端口时，本脚本会引导/自动以 --remote-debugging-port 启动 TRAE。
+CDP_PORT="${AGENT_DESK_TRAE_CDP_PORT:-9222}"
+export AGENT_DESK_TRAE_CDP_PORT="$CDP_PORT"
+cdp_ready() {
+  curl -fsS -m 1 "http://127.0.0.1:${CDP_PORT}/json/list" 2>/dev/null | grep -q webSocketDebuggerUrl
+}
+
+find_trae() {
+  local bin
+  for bin in trae-cn trae-cn-ide trae-ide "trae"; do
+    if command -v "$bin" >/dev/null 2>&1; then command -v "$bin"; return 0; fi
+  done
+  local f
+  for f in "$HOME"/.local/share/applications/*.desktop /usr/share/applications/*.desktop /var/lib/flatpak/exports/share/applications/*.desktop; do
+    [ -f "$f" ] || continue
+    if grep -qi '^Name=.*trae' "$f" && grep -q '^Exec=' "$f"; then
+      sed -n 's/^Exec=//p' "$f" | head -1 | sed 's/ *%[a-zA-Z]//g' | awk '{print $1}' | tr -d '"'
+      return 0
+    fi
+  done
+  return 1
+}
+
+if ! cdp_ready; then
   echo ''
-  echo '未检测到 TRAE CLI。Linux 下 TRAE 通过官方 CLI 自动接入（无需桌面、无需手动转交）。'
-  read -r -p '是否现在安装 TRAE CLI？[Y/n] ' reply
-  case "${reply:-Y}" in
-    n|N)
-      echo '已跳过。稍后可运行：sh -c "$(curl -fsSL https://trae.cn/trae-cli/install_v2.sh)"'
-      ;;
-    *)
-      sh -c "$(curl -fsSL https://trae.cn/trae-cli/install_v2.sh)" && echo 'TRAE CLI 安装完成。' || echo 'TRAE CLI 安装失败，请检查网络后重试。'
-      ;;
-  esac
-fi
-if command -v traecli >/dev/null 2>&1; then
-  if traecli login status >/dev/null 2>&1; then
-    echo 'TRAE CLI 已登录，将自动用于 Agent Desk 的 Trae 角色。'
+  echo "TRAE 未开启调试端口（127.0.0.1:${CDP_PORT}），正在准备以桌面自动化方式启动 TRAE。"
+  TRAE_BIN="$(find_trae || true)"
+  if [ -z "$TRAE_BIN" ]; then
+    echo "未找到 TRAE 可执行程序。请手动以调试端口启动 TRAE：<TRAE 程序> --remote-debugging-port=${CDP_PORT}"
   else
-    echo 'TRAE CLI 尚未登录，正在启动登录（会打开浏览器完成授权）…'
-    echo '无浏览器环境可用：export TRAECLI_PERSONAL_ACCESS_TOKEN=... 后运行 traecli login --with-trae-pat'
-    traecli login || echo '登录未完成，可稍后在本机终端执行 traecli login 后重启工作台。'
+    if pgrep -f "$(basename "$TRAE_BIN")" >/dev/null 2>&1; then
+      echo "检测到 TRAE 正在运行，但未开启调试端口；需要重启 TRAE 才能自动收发。"
+      read -r -p '是否现在关闭并重新启动 TRAE（未保存内容可能丢失）？[y/N] ' ans
+      case "$ans" in
+        y|Y) pkill -TERM -f "$(basename "$TRAE_BIN")" 2>/dev/null; sleep 2 ;;
+        *) echo '已跳过。请手动退出 TRAE 后重新运行本脚本。' ;;
+      esac
+    fi
+    if ! pgrep -f "$(basename "$TRAE_BIN")" >/dev/null 2>&1; then
+      echo "启动 TRAE：$TRAE_BIN --remote-debugging-port=${CDP_PORT}"
+      nohup "$TRAE_BIN" --remote-debugging-port="${CDP_PORT}" >/dev/null 2>&1 &
+    fi
+    for _ in $(seq 1 30); do cdp_ready && break; sleep 1; done
+    if cdp_ready; then echo 'TRAE 调试端口已就绪。'; else echo '等待 TRAE 调试端口超时，请确认 TRAE 已打开并登录后重试。'; fi
   fi
 fi
 node bridge/server.mjs
