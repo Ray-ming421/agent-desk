@@ -130,7 +130,7 @@ window.agentLive = (a) =>
 window.agentState = (a) =>
   window.agentLive(a)
     ? isLocal
-      ? "本机 CLI"
+      ? (a.adapter==="trae"&&serviceFor(a)?.desktop?"桌面自动":"本机 CLI")
       : "API · " + byokFor(a).model
     : isLocal
       ? a?.adapter === "dsh"
@@ -159,7 +159,7 @@ window.replySource = (m) =>
           "codex",
           "chatgpt",
         ].includes(m.source)
-      ? (isLocal ? "本机 CLI · " : "模型 API · ") +
+      ? (isLocal ? (m.model==="TRAE 桌面"?"桌面自动 · ":"本机 CLI · ") : "模型 API · ") +
         (m.model || m.provider || (isLocal ? "本地模型" : "我的 API"))
       : "演示回复";
 

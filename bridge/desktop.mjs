@@ -1,0 +1,28 @@
+import {execFile,spawnSync} from 'node:child_process'
+import {randomUUID} from 'node:crypto'
+import {fileURLToPath} from 'node:url'
+const windows=process.platform==='win32'
+const program=windows?'powershell.exe':'/usr/bin/swift'
+const script=fileURLToPath(new URL(windows?'./desktop.ps1':'./desktop.swift',import.meta.url))
+const args=windows?['-NoProfile','-STA','-File',script]:[script]
+export function desktopReady(){
+ if(!windows&&process.platform!=='darwin')return false
+ return spawnSync(program,[...args,windows?'-Probe':'--probe'],{encoding:'utf8',timeout:15000}).stdout?.trim()==='ready'
+}
+let active=false
+export async function runDesktop({prompt,signal,timeoutMs=180000}){
+ if(active)throw Object.assign(Error('TRAE 桌面正在处理另一任务'),{code:'desktop_busy'})
+ active=true
+ try{
+ const id=randomUUID(),begin='BEGIN-'+id,end='END-'+id
+ const task=prompt+'\n\n仅进行文字分析，无需工具。第一行输出 BEGIN- 紧接编号，最后一行输出 END- 紧接同一编号。正文放在两行之间。编号：'+id
+ const text=await new Promise((resolve,reject)=>{
+ const child=execFile(program,args,{signal,timeout:timeoutMs,maxBuffer:4*1024*1024,windowsHide:true},(err,out,stderr)=>{
+ if(err)return reject(Object.assign(Error(err.killed?'TRAE 桌面任务超时':signal?.aborted?'已停止等待 TRAE':stderr.trim().slice(-300)||'TRAE 桌面执行失败'),{code:'desktop_error'}))
+ resolve(out.trim())
+ })
+ child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify({prompt:task,begin,end}))
+ })
+ return {text,model:'TRAE 桌面'}
+ }finally{active=false}
+}

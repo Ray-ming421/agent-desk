@@ -52,7 +52,7 @@ test("local DSH route checks origin and invokes the configured binary", async (t
     '#!/bin/sh\nif [ "$1" = "--help" ]; then echo "profile headless"; else cat; fi\n',
     { mode: 0o700 },
   );
-  const server = await createBridge({
+  const server = await createBridge({probeDesktop:()=>false,
     port: 0,
     runtime,
     dshCommand,
