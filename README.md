@@ -8,7 +8,8 @@ GitHub Pages 地址：https://ray-ming421.github.io/agent-desk/
 
 公网版不包含任何站主密钥，也不访问站主服务器：访问者点击页面上的「配置我的 API」，填写自己的 OpenAI 兼容接口（如 DeepSeek、OpenAI）的 Base URL、API Key 和模型名。Key 只保存在访问者自己浏览器的 localStorage 中，请求由浏览器直接发往访问者填写的接口地址。配置后 Claude Code / Codex / WorkBuddy / Trae / ChatGPT 五个角色均可用访问者自己的 Key 真实回复，并支持协作流程；未配置时进入演示模式。
 
-- 公网版是纯静态站点，部署内容为 `dist/` 目录，由 GitHub Actions 发布到 GitHub Pages。
+- 公网版是纯静态站点：GitHub Pages 从 `main` 分支的 `docs/` 目录发布；更新前端后需同步 `cp dist/{index.html,app.js,bridge-client.js,style.css} docs/` 再提交。
+- 仓库：https://github.com/Ray-ming421/agent-desk
 - 浏览器需能直接访问所用模型 API（DeepSeek、OpenAI 已确认支持跨域）。
 
 ## 使用
