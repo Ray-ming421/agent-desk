@@ -36,13 +36,13 @@ GitHub Pages 地址：https://ray-ming421.github.io/agent-desk/
 
 ## 使用
 
-1. 双击本目录的 `启动工作台.command`，或在本目录运行 `npm start`。
+1. 双击本目录的 `启动工作台.command`（macOS）、`启动工作台.cmd`（Windows）或 `启动工作台.sh`（Linux），或在本目录运行 `npm start`。
 2. 打开 http://127.0.0.1:4318/ 。
 3. 看到本地连接状态后，勾选顶部的 **Codex**、**Claude Code** 或 **WorkBuddy**，输入消息并按 Enter 发送（Shift+Enter 换行）。
 4. 同一对话可继续追问；工作台会把本段对话的完整历史作为上下文传给 Claude Code。
 5. 可用“停止生成”终止本轮；结束使用时在服务终端按 Ctrl+C。
 
-环境要求：Node.js 20+，终端中已可运行 `claude`，模型已经配置成功。无需 npm install，无第三方运行依赖。若 Claude 不在默认位置，可设置 `AGENT_DESK_CLAUDE_BIN` 为本机可执行文件路径后启动。
+环境要求：macOS / Linux / Windows 均可运行，Node.js 20+，终端中已可运行 `claude`，模型已经配置成功。无需 npm install，无第三方运行依赖。若 Claude 不在默认位置，可设置 `AGENT_DESK_CLAUDE_BIN` 为本机可执行文件路径后启动；Linux 上会顺带查找 `~/.local/bin`、`/usr/local/bin`、`/opt/homebrew/bin` 下的 `claude`、`codex`、`traecli`。
 
 模型与认证沿用本机 Claude Code 配置（当前已验证 DeepSeek）。程序不会把 API Key 写进页面、源码或请求。修改模型配置后重启本地服务。
 
@@ -52,7 +52,7 @@ GitHub Pages 地址：https://ray-ming421.github.io/agent-desk/
 
 目前 **Codex**、**Claude Code** 与 **WorkBuddy** 都已接入真实命令行。Codex 沿用现有 ChatGPT 登录，不读取或复制登录凭据；工作台维护独立的对话上下文，不继承当前 ChatGPT 聊天窗口的历史。WorkBuddy 使用已安装应用自带的 CodeBuddy CLI，沿用其现有账号与默认模型，且不会继承 Claude 的 DeepSeek 环境变量。ChatGPT 独立服务尚未接入，按当前选择暂不配置 OpenAI API。Codex 由现有登录真实调用，不能等同于 ChatGPT 网页版。
 
-TRAE 支持桌面自动收发。启动本地工作台前打开并登录 TRAE，显示聊天面板、清空输入框。macOS 需安装 Swift（Xcode Command Line Tools）并授予启动终端辅助功能权限，Windows 需 Node.js 20+、Windows PowerShell 和可访问的 TRAE 聊天控件。Windows 双击“启动工作台.cmd”。启动后若 Trae 卡片显示“桌面自动”，即可在一键协作里选作审核者。关闭“审核后暂停”即可连续执行。任务使用当前 TRAE 对话，建议首次准备一个专用空白会话。运行时保持桌面解锁、TRAE 窗口可用。Windows 控件适配尚待真机验证。超时会终止等待并保留失败状态，以免重复提交，已经发送的桌面任务可能继续执行。
+TRAE 支持桌面自动收发（macOS / Windows）。启动本地工作台前打开并登录 TRAE，显示聊天面板、清空输入框。macOS 需安装 Swift（Xcode Command Line Tools）并授予启动终端辅助功能权限，Windows 需 Node.js 20+、Windows PowerShell 和可访问的 TRAE 聊天控件。Windows 双击“启动工作台.cmd”，Linux 运行 `启动工作台.sh`（Linux 无 TRAE 桌面端，桌面自动不可用，仅支持已登录的 TRAE CLI 或桌面转交）。启动后若 Trae 卡片显示“桌面自动”，即可在一键协作里选作审核者。关闭“审核后暂停”即可连续执行。任务使用当前 TRAE 对话，建议首次准备一个专用空白会话。运行时保持桌面解锁、TRAE 窗口可用。Windows 控件适配尚待真机验证。超时会终止等待并保留失败状态，以免重复提交，已经发送的桌面任务可能继续执行。
 
 如未检测到支持的控件，可使用桌面转交。选中 Trae 后发送，复制任务到 TRAE CN，粘贴回复即可交给其他智能体审核。自动模式需要已获权限的 TRAE CLI 登录，工作台在启动时检查 traecli login status。可通过 AGENT_DESK_TRAE_BIN 指定可执行文件，或使用 PATH 中的 traecli。
 

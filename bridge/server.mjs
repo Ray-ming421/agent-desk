@@ -12,7 +12,9 @@ import { runClaude } from './claude.mjs';
 import { runCodex, codexEnvironment } from './codex.mjs';
 import { runWorkBuddy, workBuddyEnvironment } from './workbuddy.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export async function createBridge({ port = 4318, command = process.env.AGENT_DESK_CLAUDE_BIN || (existsSync('/opt/homebrew/bin/claude') ? '/opt/homebrew/bin/claude' : 'claude'), runner = runClaude, runtime = resolve(root, '.local/runtime'), timeoutMs = 180000, probeDesktop=desktopReady, dshRunner=runDsh,dshCommand=process.env.AGENT_DESK_DSH_BIN||[resolve(homedir(),".local/bin/dsh"),"/opt/homebrew/bin/dsh","/usr/local/bin/dsh"].find(x=>existsSync(x))||"dsh",codexRunner = runCodex, codexCommand = process.env.AGENT_DESK_CODEX_BIN || (existsSync('/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex') ? '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex' : 'codex'), workbuddyRunner = runWorkBuddy, workbuddyScript = process.env.AGENT_DESK_WORKBUDDY_SCRIPT || '/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy' } = {}) {
+// 依次查找 ~/.local/bin、/usr/local/bin、/opt/homebrew/bin（兼容 macOS 与 Linux）
+const localBin = name => [resolve(homedir(), '.local/bin', name), `/usr/local/bin/${name}`, `/opt/homebrew/bin/${name}`].find(p => existsSync(p));
+export async function createBridge({ port = 4318, command = process.env.AGENT_DESK_CLAUDE_BIN || localBin('claude') || 'claude', runner = runClaude, runtime = resolve(root, '.local/runtime'), timeoutMs = 180000, probeDesktop=desktopReady, dshRunner=runDsh,dshCommand=process.env.AGENT_DESK_DSH_BIN||[resolve(homedir(),".local/bin/dsh"),"/opt/homebrew/bin/dsh","/usr/local/bin/dsh"].find(x=>existsSync(x))||"dsh",codexRunner = runCodex, codexCommand = process.env.AGENT_DESK_CODEX_BIN || (existsSync('/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex') ? '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex' : localBin('codex') || 'codex'), workbuddyRunner = runWorkBuddy, workbuddyScript = process.env.AGENT_DESK_WORKBUDDY_SCRIPT || '/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy' } = {}) {
   await mkdir(runtime, { recursive: true, mode: 0o700 });
   const token = randomBytes(32).toString('hex');
   const secrets = Object.entries(process.env).filter(([k,v]) => /TOKEN|SECRET|API_KEY/.test(k) && v?.length > 8).map(([,v])=>v);
@@ -23,7 +25,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
   try { version = execFileSync(command, ['--version'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore','pipe','ignore'] }).trim(); available = true; } catch {}
   let wbVersion='', wbInstalled=existsSync(workbuddyScript);
   if(wbInstalled)try{wbVersion=execFileSync(process.execPath,[workbuddyScript,'--version'],{encoding:'utf8',env:workBuddyEnvironment(),timeout:5000,stdio:['ignore','pipe','ignore']}).trim();}catch{wbInstalled=false;}
-  const traePath=process.env.AGENT_DESK_TRAE_BIN || (existsSync(resolve(root,'.local/trae/bin/traecli'))?resolve(root,'.local/trae/bin/traecli'):'traecli');
+  const traePath=process.env.AGENT_DESK_TRAE_BIN || (existsSync(resolve(root,'.local/trae/bin/traecli'))?resolve(root,'.local/trae/bin/traecli'):localBin('traecli')||'traecli');
   const traeStatus=spawnSync(traePath,['login','status'],{timeout:4000,encoding:'utf8'});
   const traeLoggedIn=traeStatus.status===0 && !/not logged in/i.test(traeStatus.stdout+traeStatus.stderr);
   let codexVersion='',codexInstalled=false,codexLoggedIn=false;
