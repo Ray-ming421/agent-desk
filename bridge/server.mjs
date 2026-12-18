@@ -42,7 +42,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
     'chatgpt':{available:false,installed:false,provider:'ChatGPT',model:'',label:'ChatGPT',endpoint:'/api/chatgpt',reason:'ChatGPT 独立服务尚未接入；当前可使用已登录的 Codex'},
     'claude-code':{available,installed:available,version:scrub(version),provider,model:scrub(configuredModel),label:'Claude Code',endpoint:'/api/claude',reason:available?'':'未找到 Claude Code'},
     'workbuddy':{available:wbInstalled,installed:wbInstalled,version:scrub(wbVersion),provider:'WorkBuddy',model:'沿用本机默认模型',label:'WorkBuddy',endpoint:'/api/workbuddy',reason:wbInstalled?'':'未找到 WorkBuddy 内置 CLI'},
-    'trae':{desktop:traeDesktop&&!traeLoggedIn,desktopReady:traeDesktop,cliReady:traeLoggedIn,available:traeLoggedIn||traeDesktop,installed:!traeStatus.error,provider:'Trae',model:'',label:'Trae',endpoint:'/api/trae',reason:'请完成 TRAE CLI 登录，或用桌面转交'}
+    'trae':{desktop:traeDesktop&&!traeLoggedIn,desktopReady:traeDesktop,cliReady:traeLoggedIn,available:traeLoggedIn||traeDesktop,installed:!traeStatus.error,provider:'Trae',model:'',label:'Trae',endpoint:'/api/trae',reason:traeLoggedIn?'':traeDesktop?'请完成 TRAE CLI 登录，或用桌面转交':'未检测到 TRAE CLI：请运行 sh -c "$(curl -fsSL https://trae.cn/trae-cli/install_v2.sh)" 安装并登录，或用桌面转交'}
   };
   let running = 0;
   const controllers = new Set();
@@ -56,7 +56,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
     const openingHome = req.method === 'GET' && ['/', '/index.html'].includes(url.pathname)
       && req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document';
     if (!openingHome && ((req.headers.origin && req.headers.origin !== origin) || (req.headers['sec-fetch-site'] && !['same-origin','none'].includes(req.headers['sec-fetch-site'])))) return json(res,403,{error:'仅接受本地工作台同源请求'});
-    if (req.method === 'GET' && url.pathname === '/api/status') return json(res,200,{service:'agent-desk-bridge',available:Object.values(services).some(s=>s.available),version:scrub(version),provider,model:scrub(configuredModel),mode:'conversation',running,agents:services});
+    if (req.method === 'GET' && url.pathname === '/api/status') return json(res,200,{service:'agent-desk-bridge',platform:process.platform,available:Object.values(services).some(s=>s.available),version:scrub(version),provider,model:scrub(configuredModel),mode:'conversation',running,agents:services});
     if (req.method === 'POST' && ['/api/dsh','/api/claude','/api/workbuddy','/api/trae','/api/codex','/api/chatgpt'].includes(url.pathname)) {
       if (!cookieValid(req) || req.headers.origin !== origin || !/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return json(res,403,{error:'请从本地工作台发送请求'});
       const key=({'/api/dsh':'dsh','/api/claude':'claude-code','/api/workbuddy':'workbuddy','/api/trae':'trae','/api/codex':'codex','/api/chatgpt':'chatgpt'})[url.pathname],service=services[key];

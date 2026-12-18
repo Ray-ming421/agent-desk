@@ -1,7 +1,7 @@
 /* 本地同源桥接 + 公网 BYOK（Bring Your Own Key）客户端。
    本地模式（127.0.0.1）：调用本机 CLI 服务。
    公网模式（GitHub Pages 等）：不访问任何站主接口，使用访问者自己填写并保存在本机浏览器的模型 API。 */
-let bridge = { available: false, provider: "", model: "" },
+let bridge = { available: false, platform: "", provider: "", model: "" },
   runController = null;
 const isLocal = location.hostname === "127.0.0.1";
 /* 公网版：每个智能体各自保存一份自己的模型 API 配置（不同模型可用不同 Key） */
@@ -167,7 +167,7 @@ window.agentState = (a) =>
       ? a?.adapter === "dsh"
         ? "待连接"
         : a?.adapter === "trae"
-          ? "桌面转交"
+          ? (bridge.agents?.trae?.desktopReady ? "桌面转交" : bridge.agents?.trae?.installed ? "CLI 待登录" : "未连接")
           : a?.adapter === "chatgpt"
             ? "未接入"
             : a?.adapter === "codex"
@@ -1137,6 +1137,13 @@ function openTransfer(name) {
   if (busy) return;
   $("#manualTarget").value = name;
   $("#manualTarget").onchange();
+  const traeService = isLocal ? bridge.agents?.trae : null;
+  const notice = $("#transferNotice");
+  if (notice) {
+    const show = name === "TRAE" && traeService && !traeService.available;
+    notice.hidden = !show;
+    notice.textContent = show ? "TRAE 未连接：" + (traeService.reason || "请检查本地服务") : "";
+  }
   const src = focusTask?.src;
   $("#transferText").value = [
     name==="TRAE"&&!src&&activeChat()?messageContext(activeChat()):"",

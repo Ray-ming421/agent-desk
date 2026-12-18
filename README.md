@@ -52,7 +52,7 @@ GitHub Pages 地址：https://ray-ming421.github.io/agent-desk/
 
 目前 **Codex**、**Claude Code** 与 **WorkBuddy** 都已接入真实命令行。Codex 沿用现有 ChatGPT 登录，不读取或复制登录凭据；工作台维护独立的对话上下文，不继承当前 ChatGPT 聊天窗口的历史。WorkBuddy 使用已安装应用自带的 CodeBuddy CLI，沿用其现有账号与默认模型，且不会继承 Claude 的 DeepSeek 环境变量。ChatGPT 独立服务尚未接入，按当前选择暂不配置 OpenAI API。Codex 由现有登录真实调用，不能等同于 ChatGPT 网页版。
 
-TRAE 支持桌面自动收发（macOS / Windows）。启动本地工作台前打开并登录 TRAE，显示聊天面板、清空输入框。macOS 需安装 Swift（Xcode Command Line Tools）并授予启动终端辅助功能权限，Windows 需 Node.js 20+、Windows PowerShell 和可访问的 TRAE 聊天控件。Windows 双击“启动工作台.cmd”，Linux 运行 `启动工作台.sh`（Linux 无 TRAE 桌面端，桌面自动不可用，仅支持已登录的 TRAE CLI 或桌面转交）。启动后若 Trae 卡片显示“桌面自动”，即可在一键协作里选作审核者。关闭“审核后暂停”即可连续执行。任务使用当前 TRAE 对话，建议首次准备一个专用空白会话。运行时保持桌面解锁、TRAE 窗口可用。Windows 控件适配尚待真机验证。超时会终止等待并保留失败状态，以免重复提交，已经发送的桌面任务可能继续执行。
+TRAE 支持桌面自动收发（macOS / Windows）。启动本地工作台前打开并登录 TRAE，显示聊天面板、清空输入框。macOS 需安装 Swift（Xcode Command Line Tools）并授予启动终端辅助功能权限，Windows 需 Node.js 20+、Windows PowerShell 和可访问的 TRAE 聊天控件。Windows 双击“启动工作台.cmd”，Linux 运行 `启动工作台.sh`。Linux 不做桌面自动，TRAE 通过官方 CLI（无界面）自动接入：`启动工作台.sh` 首次运行会引导安装并登录 `traecli`（也可手动执行 `sh -c "$(curl -fsSL https://trae.cn/trae-cli/install_v2.sh)"`、`traecli login`，或设 `TRAECLI_PERSONAL_ACCESS_TOKEN` 后 `traecli login --with-trae-pat`），登录后 Agent Desk 自动调用 CLI，无需手动转交。启动后若 Trae 卡片显示“桌面自动”，即可在一键协作里选作审核者。关闭“审核后暂停”即可连续执行。任务使用当前 TRAE 对话，建议首次准备一个专用空白会话。运行时保持桌面解锁、TRAE 窗口可用。Windows 控件适配尚待真机验证。超时会终止等待并保留失败状态，以免重复提交，已经发送的桌面任务可能继续执行。
 
 如未检测到支持的控件，可使用桌面转交。选中 Trae 后发送，复制任务到 TRAE CN，粘贴回复即可交给其他智能体审核。自动模式需要已获权限的 TRAE CLI 登录，工作台在启动时检查 traecli login status。可通过 AGENT_DESK_TRAE_BIN 指定可执行文件，或使用 PATH 中的 traecli。
 
