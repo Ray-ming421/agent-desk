@@ -97,9 +97,10 @@ async function callByokAgent(r, signal) {
   const cfg = byokFor(a); if (!cfg) throw Error('请先点击「配置我的 API」，为「' + a.name + '」填写你自己的模型 Key');
   const base = cfg.baseUrl.trim().replace(/\/+$/, '');
   const endpoint = /\/chat\/completions$/.test(base) ? base : base + '/chat/completions';
+  const headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.apiKey.trim() };
+  try { if (new URL(endpoint).hostname === 'api.anthropic.com') headers['anthropic-dangerous-direct-browser-access'] = 'true'; } catch { }
   const response = await fetch(endpoint, {
-    method: 'POST', signal,
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.apiKey.trim() },
+    method: 'POST', signal, headers,
     body: JSON.stringify({
       model: (cfg.model || 'deepseek-chat').trim(), stream: true,
       messages: [
@@ -184,21 +185,33 @@ $('#stop').onclick = () => runController?.abort(); $('#checkBridge').onclick = c
 $('#liveEnabled').onchange = () => { renderAgents(); $('.demo-tag').textContent = $('#liveEnabled').checked ? '◉ 本地连接' : '◌ 演示模式' };
 
 /* 公网版：为每个智能体分别配置 / 清除自己的模型 API（不同模型可用不同 Key） */
-const byokPresets = { deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' }, openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' } };
+const deepseekPreset = { name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' };
+const byokPresetsByAdapter = {
+  'claude-code': [{ name: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-5' }, deepseekPreset],
+  'codex': [{ name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-5-codex' }, deepseekPreset],
+  'chatgpt': [{ name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' }, deepseekPreset],
+  'workbuddy': [{ name: '腾讯混元', baseUrl: 'https://api.hunyuan.cloud.tencent.com/v1', model: 'hunyuan-turbos-latest' }, deepseekPreset],
+  'trae': [{ name: '火山方舟', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: 'doubao-seed-1-6' }, deepseekPreset],
+};
+const presetsForAdapter = adapter => byokPresetsByAdapter[adapter] || [deepseekPreset, { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' }];
 function renderByokList() {
   const map = byokMap(), list = agents.filter(a => byokCapable(a.adapter));
   if (!$('#byokList')) return;
   $('#byokList').innerHTML = list.map(a => {
-    const c = map[a.id] || {}, ok = !!(c.baseUrl && c.apiKey);
-    return `<article class="byok-card" data-agent="${esc(a.id)}"><div class="byok-head">${icon(a)}<b>${esc(a.name)}</b><small class="${ok ? 'ok' : ''}">${ok ? '已配置 · ' + esc(c.model || '自定义模型') : '未配置 · 演示模式'}</small></div><label>接口地址（Base URL）<input data-f="baseUrl" value="${esc(c.baseUrl || '')}" placeholder="https://api.deepseek.com/v1" autocomplete="off"></label><label>API Key<input data-f="apiKey" type="password" value="${esc(c.apiKey || '')}" placeholder="sk-..." autocomplete="off"></label><label>模型名称<input data-f="model" value="${esc(c.model || '')}" placeholder="deepseek-chat / gpt-4o-mini" autocomplete="off"></label><div class="byok-quick"><button type="button" data-preset="deepseek">填入 DeepSeek 地址</button><button type="button" data-preset="openai">填入 OpenAI 地址</button><button type="button" data-clear-row>清空此项</button></div></article>`;
+    const c = map[a.id] || {}, ok = !!(c.baseUrl && c.apiKey), presets = presetsForAdapter(a.adapter), hint = presets[0];
+    return `<article class="byok-card" data-agent="${esc(a.id)}"><div class="byok-head">${icon(a)}<b>${esc(a.name)}</b><small class="${ok ? 'ok' : ''}">${ok ? '已配置 · ' + esc(c.model || '自定义模型') : '未配置 · 演示模式'}</small></div><label>接口地址（Base URL）<input data-f="baseUrl" value="${esc(c.baseUrl || '')}" placeholder="${esc(hint.baseUrl)}" autocomplete="off"></label><label>API Key<input data-f="apiKey" type="password" value="${esc(c.apiKey || '')}" placeholder="sk-..." autocomplete="off"></label><label>模型名称<input data-f="model" value="${esc(c.model || '')}" placeholder="${esc(hint.model)}" autocomplete="off"></label><div class="byok-quick">${presets.map((p, i) => `<button type="button" data-preset="${i}">填入 ${esc(p.name)} 地址</button>`).join('')}<button type="button" data-clear-row>清空此项</button></div></article>`;
   }).join('');
 }
 function openByok() { renderByokList(); if ($('#byokDialog')) $('#byokDialog').showModal(); }
 if ($('#byokConfig')) $('#byokConfig').onclick = openByok;
 if ($('#byokList')) $('#byokList').onclick = e => {
   const card = e.target.closest('[data-agent]'); if (!card) return;
-  const preset = e.target.dataset.preset;
-  if (preset && byokPresets[preset]) { card.querySelector('[data-f="baseUrl"]').value = byokPresets[preset].baseUrl; const m = card.querySelector('[data-f="model"]'); if (!m.value.trim()) m.value = byokPresets[preset].model; }
+  const agent = agents.find(a => a.id === card.dataset.agent);
+  if (e.target.dataset.preset !== undefined && agent) {
+    const p = presetsForAdapter(agent.adapter)[Number(e.target.dataset.preset)]; if (!p) return;
+    card.querySelector('[data-f="baseUrl"]').value = p.baseUrl;
+    const m = card.querySelector('[data-f="model"]'); if (!m.value.trim()) m.value = p.model;
+  }
   if (e.target.hasAttribute('data-clear-row')) card.querySelectorAll('input').forEach(i => i.value = '');
 };
 if ($('#byokForm')) $('#byokForm').onsubmit = e => {
