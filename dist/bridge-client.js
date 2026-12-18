@@ -3,9 +3,11 @@
    公网模式（GitHub Pages 等）：不访问任何站主接口，使用访问者自己填写并保存在本机浏览器的模型 API。 */
 let bridge = { available: false, provider: '', model: '' }, runController = null;
 const isLocal = location.hostname === '127.0.0.1';
-const BYOK_KEY = 'ad-byok';
-const readByok = () => { try { const c = read(BYOK_KEY, null); return c && c.baseUrl && c.apiKey ? c : null; } catch { return null; } };
+/* 公网版：每个智能体各自保存一份自己的模型 API 配置（不同模型可用不同 Key） */
+const BYOK_KEY = 'ad-byok-agents';
 const byokCapable = adapter => ['claude-code', 'codex', 'workbuddy', 'trae', 'chatgpt'].includes(adapter);
+function byokMap() { try { const m = read(BYOK_KEY, {}); return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; } catch { return {}; } }
+function byokFor(a) { if (!a?.id || !byokCapable(a.adapter)) return null; const c = byokMap()[a.id]; return c && c.baseUrl && c.apiKey ? c : null; }
 
 if (isLocal) {
   agents = agents.map(a => a.id === 'Claude' ? { ...a, name: 'Claude Code', adapter: 'claude-code', role: '本地命令行 · 沿用 DeepSeek 配置' }
@@ -20,13 +22,22 @@ if (isLocal) {
     : a.id === 'WorkBuddy' ? { ...a, adapter: 'workbuddy', role: '工作协作与执行 · 使用我的模型 API' }
     : a.id === 'Trae' ? { ...a, adapter: 'trae', role: '开发与效率探索 · 使用我的模型 API' }
     : a.adapter && a.adapter !== 'demo' ? a : a);
+  /* 兼容旧版单份配置：自动迁移为每个智能体各一份 */
+  try {
+    const legacy = JSON.parse(localStorage.getItem('ad-byok') || 'null');
+    if (legacy && legacy.baseUrl && legacy.apiKey) {
+      const map = byokMap();
+      for (const a of agents) if (byokCapable(a.adapter) && !map[a.id]) map[a.id] = { baseUrl: legacy.baseUrl, apiKey: legacy.apiKey, model: legacy.model || 'deepseek-chat' };
+      write(BYOK_KEY, map); localStorage.removeItem('ad-byok');
+    }
+  } catch { }
 }
 
 function serviceFor(a) {
   if (isLocal) return bridge.agents?.[a?.adapter] || (a?.adapter === 'claude-code' ? bridge : null);
   if (!byokCapable(a?.adapter)) return null;
-  const cfg = readByok();
-  return { available: !!cfg, provider: '我的 API', model: cfg?.model || '自定义模型', reason: '请先点击「配置我的 API」，填写你自己的模型 Key（不使用站主密钥）' };
+  const cfg = byokFor(a);
+  return { available: !!cfg, provider: '我的 API', model: cfg?.model || '自定义模型', reason: '请先点击「配置我的 API」，为「' + (a?.name || '该智能体') + '」填写你自己的模型 Key（不使用站主密钥）' };
 }
 
 window.agentLive = a => !!serviceFor(a)?.available && (isLocal ? $('#liveEnabled').checked : true);
@@ -52,14 +63,14 @@ async function checkBridge() {
     $('.demo-tag').textContent = bridge.available ? '◉ 本地连接' : '◌ 演示模式';
     if (bridge.available && !read('ad-bridge-activated', false)) { selected = new Set(['Claude']); write('ad3-selected', [...selected]); write('ad-bridge-activated', true); }
   } else {
-    const cfg = readByok();
-    $('#bridgeStatus').textContent = cfg ? '公网版 · 使用你的模型 API（' + (cfg.model || '自定义模型') + '），不使用站主密钥' : '公网版 · 请先配置你自己的模型 API（不使用站主密钥）';
-    $('.profile small').textContent = cfg ? '个人版 · 我的 API' : '个人版 · 演示模式';
+    const capable = agents.filter(a => byokCapable(a.adapter)), configured = capable.filter(a => byokFor(a));
+    $('#bridgeStatus').textContent = configured.length ? '公网版 · 已配置 ' + configured.length + ' / ' + capable.length + ' 个智能体的模型 API（各用各的 Key，不使用站主密钥）' : '公网版 · 请先为智能体配置你自己的模型 API（不使用站主密钥）';
+    $('.profile small').textContent = configured.length ? '个人版 · 我的 API' : '个人版 · 演示模式';
     $('#localLink').hidden = true; $('#liveControl').hidden = true; $('#checkBridge').hidden = true;
     const byokBtn = $('#byokConfig'); if (byokBtn) byokBtn.hidden = false;
-    $('.demo-tag').textContent = cfg ? '◉ 我的 API' : '◌ 演示模式';
-    const note = $('.composer-note'); if (note) note.textContent = '公网版：填写你自己的模型 API 后，各智能体用你的 Key 真实回复（不会使用站主密钥）· Enter 发送 · Shift + Enter 换行';
-    const dlgText = $('#connectionDialog p'); if (dlgText) dlgText.textContent = '公网版所有智能体都通过你本机浏览器里配置的模型 API 回复，不会使用站主密钥。每个角色使用同一份你填写的 API 配置，但保留不同的职责设定。';
+    $('.demo-tag').textContent = configured.length ? '◉ 我的 API' : '◌ 演示模式';
+    const note = $('.composer-note'); if (note) note.textContent = '公网版：每个智能体可分别填写自己的模型 API 与 Key（不会使用站主密钥）· Enter 发送 · Shift + Enter 换行';
+    const dlgText = $('#connectionDialog p'); if (dlgText) dlgText.textContent = '公网版所有智能体都通过你本机浏览器里配置的模型 API 回复，不会使用站主密钥。每个智能体可以配置不同的接口地址、Key 和模型；未配置的智能体走演示模式。';
     const adapterSel = $('#agentAdapter'); if (adapterSel) {
       const labels = { demo: '演示智能体（未接入）', 'claude-code': '用我的模型 API · 深度分析角色', codex: '用我的模型 API · 工程实践角色', workbuddy: '用我的模型 API · 协作执行角色' };
       for (const opt of adapterSel.options) if (labels[opt.value]) opt.textContent = labels[opt.value];
@@ -82,10 +93,10 @@ async function callLocalAgent(r, signal) {
 /* 公网版：用访问者自己的 OpenAI 兼容接口（DeepSeek / OpenAI / 其他兼容服务）流式回复。
    Key 只存在访问者本机浏览器的 localStorage，直接发往访问者填写的接口地址。 */
 async function callByokAgent(r, signal) {
-  const cfg = readByok(); if (!cfg) throw Error('请先点击「配置我的 API」，填写你自己的模型 Key');
+  const a = agentFor(r);
+  const cfg = byokFor(a); if (!cfg) throw Error('请先点击「配置我的 API」，为「' + a.name + '」填写你自己的模型 Key');
   const base = cfg.baseUrl.trim().replace(/\/+$/, '');
   const endpoint = /\/chat\/completions$/.test(base) ? base : base + '/chat/completions';
-  const a = agentFor(r);
   const response = await fetch(endpoint, {
     method: 'POST', signal,
     headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.apiKey.trim() },
@@ -172,32 +183,47 @@ $('#send').onclick = send;
 $('#stop').onclick = () => runController?.abort(); $('#checkBridge').onclick = checkBridge;
 $('#liveEnabled').onchange = () => { renderAgents(); $('.demo-tag').textContent = $('#liveEnabled').checked ? '◉ 本地连接' : '◌ 演示模式' };
 
-/* 公网版：配置 / 清除访问者自己的模型 API */
-function openByok() {
-  const cfg = readByok();
-  if ($('#byokBase')) $('#byokBase').value = cfg?.baseUrl || 'https://api.deepseek.com/v1';
-  if ($('#byokKey')) $('#byokKey').value = cfg?.apiKey || '';
-  if ($('#byokModel')) $('#byokModel').value = cfg?.model || 'deepseek-chat';
-  if ($('#byokDialog')) $('#byokDialog').showModal();
+/* 公网版：为每个智能体分别配置 / 清除自己的模型 API（不同模型可用不同 Key） */
+const byokPresets = { deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' }, openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' } };
+function renderByokList() {
+  const map = byokMap(), list = agents.filter(a => byokCapable(a.adapter));
+  if (!$('#byokList')) return;
+  $('#byokList').innerHTML = list.map(a => {
+    const c = map[a.id] || {}, ok = !!(c.baseUrl && c.apiKey);
+    return `<article class="byok-card" data-agent="${esc(a.id)}"><div class="byok-head">${icon(a)}<b>${esc(a.name)}</b><small class="${ok ? 'ok' : ''}">${ok ? '已配置 · ' + esc(c.model || '自定义模型') : '未配置 · 演示模式'}</small></div><label>接口地址（Base URL）<input data-f="baseUrl" value="${esc(c.baseUrl || '')}" placeholder="https://api.deepseek.com/v1" autocomplete="off"></label><label>API Key<input data-f="apiKey" type="password" value="${esc(c.apiKey || '')}" placeholder="sk-..." autocomplete="off"></label><label>模型名称<input data-f="model" value="${esc(c.model || '')}" placeholder="deepseek-chat / gpt-4o-mini" autocomplete="off"></label><div class="byok-quick"><button type="button" data-preset="deepseek">填入 DeepSeek 地址</button><button type="button" data-preset="openai">填入 OpenAI 地址</button><button type="button" data-clear-row>清空此项</button></div></article>`;
+  }).join('');
 }
+function openByok() { renderByokList(); if ($('#byokDialog')) $('#byokDialog').showModal(); }
 if ($('#byokConfig')) $('#byokConfig').onclick = openByok;
+if ($('#byokList')) $('#byokList').onclick = e => {
+  const card = e.target.closest('[data-agent]'); if (!card) return;
+  const preset = e.target.dataset.preset;
+  if (preset && byokPresets[preset]) { card.querySelector('[data-f="baseUrl"]').value = byokPresets[preset].baseUrl; const m = card.querySelector('[data-f="model"]'); if (!m.value.trim()) m.value = byokPresets[preset].model; }
+  if (e.target.hasAttribute('data-clear-row')) card.querySelectorAll('input').forEach(i => i.value = '');
+};
 if ($('#byokForm')) $('#byokForm').onsubmit = e => {
   e.preventDefault();
-  const baseUrl = $('#byokBase').value.trim(), apiKey = $('#byokKey').value.trim(), model = $('#byokModel').value.trim() || 'deepseek-chat';
-  if (!/^https:\/\/.+/i.test(baseUrl)) return toast('请填写以 https:// 开头的接口地址');
-  if (!apiKey) return toast('请填写你的 API Key');
-  write(BYOK_KEY, { baseUrl, apiKey, model });
-  $('#byokDialog').close(); $('#byokKey').value = '';
-  checkBridge(); toast('已保存，将在本机浏览器使用你的 API');
+  const map = {};
+  for (const card of $('#byokList').querySelectorAll('[data-agent]')) {
+    const id = card.dataset.agent, get = f => card.querySelector(`[data-f="${f}"]`).value.trim();
+    const name = agentFor({ agentId: id }).name, baseUrl = get('baseUrl'), apiKey = get('apiKey'), model = get('model') || 'deepseek-chat';
+    if (!baseUrl && !apiKey) continue;
+    if (!/^https?:\/\/.+/i.test(baseUrl)) return toast('「' + name + '」的接口地址需以 http(s):// 开头');
+    if (!apiKey) return toast('「' + name + '」缺少 API Key');
+    map[id] = { baseUrl, apiKey, model };
+  }
+  write(BYOK_KEY, map);
+  $('#byokDialog').close(); checkBridge();
+  toast(Object.keys(map).length ? '已保存 ' + Object.keys(map).length + ' 个智能体的 API 配置' : '未配置任何智能体，当前为演示模式');
 };
-if ($('#byokClear')) $('#byokClear').onclick = () => { try { localStorage.removeItem(BYOK_KEY) } catch { } $('#byokDialog').close(); checkBridge(); toast('已清除本机保存的 API 配置') };
+if ($('#byokClear')) $('#byokClear').onclick = () => { try { localStorage.removeItem(BYOK_KEY) } catch { } $('#byokDialog').close(); checkBridge(); toast('已清除本机保存的全部 API 配置') };
 
 $('#connections').onclick = () => {
-  const hosted = !isLocal, cfg = readByok();
+  const hosted = !isLocal;
   $('#connectionList').innerHTML = agents.map(a => {
     const s = serviceFor(a);
     const detail = hosted
-      ? (window.agentLive(a) ? '已连接 · 我的 API · ' + esc(s?.model || '自定义模型') : byokCapable(a.adapter) ? '待配置 · 点击「配置我的 API」' : '未连接 · 演示配置')
+      ? (window.agentLive(a) ? '已连接 · 我的 API · ' + esc(s?.model || '自定义模型') : byokCapable(a.adapter) ? '未配置 · 演示模式，点击「配置我的 API」填写' : '未连接 · 演示配置')
       : (window.agentLive(a) ? '已连接 · ' + esc(s.provider) + ' · ' + esc(s.model || '默认模型') : a.adapter === 'trae' ? '个人账号受限 · 仅企业旗舰版支持 CLI' : a.adapter === 'chatgpt' ? '独立服务未接入 · 可使用 Codex' : a.adapter && a.adapter !== 'demo' ? '本地接口未启用' : '未连接 · 演示配置');
     return `<div class="connection-row">${icon(a)}${esc(a.name)}<small>${detail}</small></div>`;
   }).join('') + (hosted ? `<button type="button" id="connByok" class="primary" style="margin-top:12px">配置我的 API</button>` : '');
