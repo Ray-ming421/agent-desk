@@ -1,1 +1,217 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent Desk · 对话工作台</title><link rel="stylesheet" href="style.css"></head><body><aside class="sidebar"><a class="brand" href="#"><span>✳</span> Agent Desk</a><button id="newChat" class="new-chat">＋ 新建对话 <kbd>⌘ K</kbd></button><label class="search">⌕ <input id="search" placeholder="搜索对话" aria-label="搜索对话"></label><div class="sidebar-label">你的对话 <span id="chatCount">0</span></div><div id="history"></div><div class="sidebar-foot"><div class="local-note">◈ 个人工作空间<small>对话与配置仅保存在此浏览器</small></div><button id="connections">⚙ 智能体连接</button><div class="profile"><b>R</b><span>Ray 的工作空间<small>个人版 · 演示模式</small></span></div></div></aside><div class="workspace"><header><div><span class="header-brand">Agent Desk</span><span class="divider">/</span><b id="chatTitle">新对话</b></div><div><span class="demo-tag">◌ 演示模式</span><button id="togglePreview" class="icon-button" title="展开或收起预览">◫</button></div></header><section class="agent-bar"><div class="agent-bar-heading"><span>参与对话的智能体 <small id="selectedCount"></small></span><button id="selectAll">全选</button></div><div class="agent-list" id="agents"></div><div class="agent-hint">勾选的智能体将分别回复你的下一条消息 <button id="addAgent">＋ 添加智能体</button></div></section><section class="bridge-bar" id="bridgeBar"><span id="bridgeStatus">正在检查本地连接…</span><a href="http://127.0.0.1:4318/" id="localLink">打开本地工作台</a><label id="liveControl" hidden><input type="checkbox" id="liveEnabled" checked> 使用真实本地回复</label><button id="checkBridge">检查连接</button><button id="byokConfig" hidden>配置我的 API</button></section><div class="panels"><main class="chat-panel"><div class="chat-toolbar"><div class="mode-switch"><button id="parallelMode" class="active">多智能体对话</button><button id="flowMode">协作流程</button></div><button id="editFlow" hidden>配置流程</button><span id="flowSummary" hidden></span></div><div id="messages" class="messages" aria-live="polite"></div><div class="composer-wrap"><div id="recipientLine"></div><div class="composer"><textarea id="prompt" rows="2" placeholder="发送消息，让你的 AI 团队一起思考…" aria-label="消息内容"></textarea><div class="composer-actions"><span id="composerHint">每个智能体独立回答，共享当前对话上下文</span><button id="stop" hidden>停止生成</button><button id="send" title="发送消息">发送</button></div></div><div class="composer-note">Codex、Claude Code、WorkBuddy 支持真实调用；Trae 个人账号受限 · Enter 发送 · Shift + Enter 换行</div></div></main><section class="preview-panel" id="previewPanel"><div class="preview-heading"><div>◫ <b>预览</b><span id="previewTag">工作区</span></div><button id="closePreview" class="icon-button" aria-label="收起预览">×</button></div><div class="preview-tabs"><button class="active" data-tab="content">内容预览</button><button data-tab="context">输入上下文</button></div><div id="previewBody"></div><div class="preview-footer"><span id="previewStatus">选择回复，即可在这里查看</span><button id="export">导出对话</button></div></section></div></div><dialog id="agentDialog"><div class="dialog-heading"><h2>添加智能体</h2><button data-close="agentDialog">×</button></div><p>添加新的对话参与者，可复用本机 Codex、Claude Code 或 WorkBuddy 接口。</p><form id="agentForm"><label>智能体名称<input id="agentName" required maxlength="40" placeholder="例如：Gemini / 我的产品顾问"></label><label>接入方式<select id="agentAdapter"><option value="demo">演示智能体（未接入）</option><option value="claude-code">本地 Claude Code · 沿用本机模型</option><option value="codex">本地 Codex · 沿用现有登录</option><option value="workbuddy">本地 WorkBuddy · 沿用现有账号</option></select></label><label>职责描述<input id="agentRole" maxlength="100" placeholder="例如：负责产品策略和需求分析"></label><div class="notice">新增后自动勾选。选择本地接口时，任务通过本机服务发送给对应智能体。</div><button type="submit" class="primary">添加智能体</button></form></dialog><dialog id="connectionDialog"><div class="dialog-heading"><h2>智能体连接</h2><button data-close="connectionDialog">×</button></div><p>Codex、Claude Code 和 WorkBuddy 使用各自的本机登录与配置。ChatGPT 独立服务暂未接入。Trae 个人账号暂不支持官方 CLI；其他未接入智能体仍为演示。</p><div id="connectionList"></div></dialog><dialog id="flowDialog"><div class="dialog-heading"><h2>编排协作流程</h2><button data-close="flowDialog">×</button></div><p>自由选择执行者与输入来源。引用同一方案的步骤可以并行审核。</p><div class="presets"><button data-preset="review">方案 + 审核</button><button data-preset="multi">多人会审</button><button data-preset="revise">审核后修改</button></div><div id="flowSteps"></div><button id="addStep">＋ 添加步骤</button><div class="flow-save"><input id="templateName" placeholder="模板名称" maxlength="40" aria-label="模板名称"><button id="saveTemplate">保存模板</button><select id="loadTemplate" aria-label="加载模板"></select></div><button id="doneFlow" class="primary">完成配置</button></dialog><dialog id="byokDialog"><div class="dialog-heading"><h2>配置各智能体的模型 API</h2><button data-close="byokDialog">×</button></div><p>公网版不使用任何站主的密钥。每个智能体可单独填写自己的 OpenAI 兼容接口与 Key（例如 Claude Code 用 Anthropic、Codex / ChatGPT 用 OpenAI、Trae 用火山方舟、WorkBuddy 用腾讯混元），Key 只保存在你本机浏览器，直接发送到你填写的接口地址；不填的智能体走演示模式。</p><form id="byokForm"><div id="byokList"></div><div class="notice">API Key 仅保存在当前浏览器的本地存储中，不会上传到本站或分享给其他访问者；清除浏览器数据即可删除。</div><div class="byok-actions"><button type="submit" class="primary">保存全部配置</button><button type="button" id="byokClear">清除全部配置</button></div></form></dialog><div id="toast" role="status"></div><script src="app.js"></script><script src="bridge-client.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Agent Desk · 对话工作台</title>
+    <link rel="stylesheet" href="style.css?v=4" />
+  </head>
+  <body>
+    <aside class="sidebar">
+      <a class="brand" href="#"><span>✳</span> Agent Desk</a
+      ><button id="newChat" class="new-chat">＋ 新建对话 <kbd>⌘ K</kbd></button
+      ><label class="search"
+        >⌕ <input id="search" placeholder="搜索对话" aria-label="搜索对话"
+      /></label>
+      <div class="sidebar-label">你的对话 <span id="chatCount">0</span></div>
+      <div id="history"></div>
+      <div class="sidebar-foot">
+        <div class="local-note">
+          ◈ 个人工作空间<small>对话与配置仅保存在此浏览器</small>
+        </div>
+        <button id="connections">⚙ 智能体连接</button>
+        <div class="profile">
+          <b>R</b><span>Ray 的工作空间<small>个人版 · 演示模式</small></span>
+        </div>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header>
+        <div>
+          <span class="header-brand">Agent Desk</span
+          ><span class="divider">/</span><b id="chatTitle">新对话</b>
+        </div>
+        <div>
+          <span class="demo-tag">◌ 演示模式</span
+          ><button
+            id="togglePreview"
+            class="icon-button"
+            title="展开或收起预览"
+          >
+            ◫
+          </button>
+        </div>
+      </header>
+      <section class="agent-bar">
+        <div class="agent-bar-heading">
+          <span>选择执行者 <small id="selectedCount"></small></span>
+          <div>
+            <button id="multi">多人并行</button>
+            <button id="selectAll" hidden>全选</button>
+          </div>
+        </div>
+        <div class="agent-list" id="agents"></div>
+        <div class="agent-hint">
+          <span id="switchHint">点击切换智能体，保留当前对话</span>
+          <button id="addAgent">＋ 添加智能体</button>
+        </div>
+      </section>
+      <section class="bridge-bar" id="bridgeBar">
+        <span id="bridgeStatus">正在检查本地连接…</span
+        ><a href="http://127.0.0.1:4318/" id="localLink">打开本地工作台</a
+        ><label id="liveControl" hidden
+          ><input type="checkbox" id="liveEnabled" checked />
+          使用真实本地回复</label
+        ><button id="checkBridge">检查连接</button
+        ><button id="byokConfig" hidden>配置我的 API</button>
+      </section>
+      <div class="panels">
+        <main class="chat-panel">
+          <div class="chat-toolbar">
+            <div class="mode-switch">
+              <button id="parallelMode" class="active">共享对话</button
+              ><button id="flowMode">协作流程</button>
+            </div>
+            <button id="editFlow" hidden>配置流程</button
+            ><span id="flowSummary" hidden></span>
+          </div>
+          <div id="messages" class="messages" aria-live="polite"></div>
+          <div class="composer-wrap">
+            <div id="handoff" hidden></div>
+            <div id="recipientLine"></div>
+            <div class="composer">
+              <textarea
+                id="prompt"
+                rows="2"
+                placeholder="输入任务，或选择上方回复进行审核…"
+                aria-label="消息内容"
+              ></textarea>
+              <div class="composer-actions">
+                <span id="composerHint">所选智能体将收到完整对话</span
+                ><button id="stop" hidden>停止生成</button
+                ><button id="send" title="发送消息">发送</button>
+              </div>
+            </div>
+            <div class="composer-note">
+              Codex、Claude Code、WorkBuddy 支持真实调用；Trae 个人账号受限 ·
+              Enter 发送 · Shift + Enter 换行
+            </div>
+          </div>
+        </main>
+        <section class="preview-panel" id="previewPanel">
+          <div class="preview-heading">
+            <div>◫ <b>预览</b><span id="previewTag">工作区</span></div>
+            <button id="closePreview" class="icon-button" aria-label="收起预览">
+              ×
+            </button>
+          </div>
+          <div class="preview-tabs">
+            <button class="active" data-tab="content">内容预览</button
+            ><button data-tab="context">输入上下文</button>
+          </div>
+          <div id="previewBody"></div>
+          <div class="preview-footer">
+            <span id="previewStatus">选择回复，即可在这里查看</span
+            ><button id="export">导出对话</button>
+          </div>
+        </section>
+      </div>
+    </div>
+    <dialog id="agentDialog">
+      <div class="dialog-heading">
+        <h2>添加智能体</h2>
+        <button data-close="agentDialog">×</button>
+      </div>
+      <p>
+        添加新的对话参与者，可复用本机 Codex、Claude Code 或 WorkBuddy 接口。
+      </p>
+      <form id="agentForm">
+        <label
+          >智能体名称<input
+            id="agentName"
+            required
+            maxlength="40"
+            placeholder="例如：Gemini / 我的产品顾问" /></label
+        ><label
+          >接入方式<select id="agentAdapter">
+            <option value="demo">演示智能体（未接入）</option>
+            <option value="claude-code">本地 Claude Code · 沿用本机模型</option>
+            <option value="codex">本地 Codex · 沿用现有登录</option>
+            <option value="workbuddy">本地 WorkBuddy · 沿用现有账号</option>
+          </select></label
+        ><label
+          >职责描述<input
+            id="agentRole"
+            maxlength="100"
+            placeholder="例如：负责产品策略和需求分析"
+        /></label>
+        <div class="notice">
+          新增后自动选中。选择本地接口时，任务通过本机服务发送给对应智能体。
+        </div>
+        <button type="submit" class="primary">添加智能体</button>
+      </form>
+    </dialog>
+    <dialog id="connectionDialog">
+      <div class="dialog-heading">
+        <h2>智能体连接</h2>
+        <button data-close="connectionDialog">×</button>
+      </div>
+      <p>
+        Codex、Claude Code 和 WorkBuddy 使用各自的本机登录与配置。ChatGPT
+        独立服务暂未接入。Trae 个人账号暂不支持官方
+        CLI；其他未接入智能体仍为演示。
+      </p>
+      <div id="connectionList"></div>
+    </dialog>
+    <dialog id="flowDialog">
+      <div class="dialog-heading">
+        <h2>编排协作流程</h2>
+        <button data-close="flowDialog">×</button>
+      </div>
+      <p>自由选择执行者与输入来源。引用同一方案的步骤可以并行审核。</p>
+      <div class="presets">
+        <button data-preset="review">方案 + 审核</button
+        ><button data-preset="multi">多人会审</button
+        ><button data-preset="revise">审核后修改</button>
+      </div>
+      <div id="flowSteps"></div>
+      <button id="addStep">＋ 添加步骤</button>
+      <div class="flow-save">
+        <input
+          id="templateName"
+          placeholder="模板名称"
+          maxlength="40"
+          aria-label="模板名称"
+        /><button id="saveTemplate">保存模板</button
+        ><select id="loadTemplate" aria-label="加载模板"></select>
+      </div>
+      <button id="doneFlow" class="primary">完成配置</button>
+    </dialog>
+    <dialog id="byokDialog">
+      <div class="dialog-heading">
+        <h2>配置各智能体的模型 API</h2>
+        <button data-close="byokDialog">×</button>
+      </div>
+      <p>
+        公网版不使用任何站主的密钥。每个智能体可单独填写自己的 OpenAI 兼容接口与
+        Key（例如 Claude Code 用 Anthropic、Codex / ChatGPT 用 OpenAI、Trae
+        用火山方舟、WorkBuddy 用腾讯混元），Key
+        只保存在你本机浏览器，直接发送到你填写的接口地址；全部留空时可演示，配置后请选择已配置的智能体。
+      </p>
+      <form id="byokForm">
+        <div id="byokList"></div>
+        <div class="notice">
+          API Key
+          仅保存在当前浏览器的本地存储中，不会上传到本站或分享给其他访问者；清除浏览器数据即可删除。
+        </div>
+        <div class="byok-actions">
+          <button type="submit" class="primary">保存全部配置</button
+          ><button type="button" id="byokClear">清除全部配置</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toast" role="status"></div>
+    <script src="app.js?v=4"></script>
+    <script src="bridge-client.js?v=4"></script>
+  </body>
+</html>
