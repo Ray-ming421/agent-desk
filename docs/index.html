@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Agent Desk · 对话工作台</title>
-    <link rel="stylesheet" href="style.css?v=4" />
+    <title>Agent Desk · 团队工作台</title>
+    <link rel="stylesheet" href="style.css?v=5" />
   </head>
   <body>
     <aside class="sidebar">
@@ -28,7 +28,8 @@
     <div class="workspace">
       <header>
         <div>
-          <span class="header-brand">Agent Desk</span
+          <button id="nav" aria-label="切换对话列表">☰</button
+          ><span class="header-brand">Agent Desk</span
           ><span class="divider">/</span><b id="chatTitle">新对话</b>
         </div>
         <div>
@@ -36,15 +37,15 @@
           ><button
             id="togglePreview"
             class="icon-button"
-            title="展开或收起预览"
+            title="展开或收起工作成果"
           >
-            ◫
+            ◫ 工作成果
           </button>
         </div>
       </header>
       <section class="agent-bar">
         <div class="agent-bar-heading">
-          <span>选择执行者 <small id="selectedCount"></small></span>
+          <span>我的团队 <small id="selectedCount"></small></span>
           <div>
             <button id="multi">多人并行</button>
             <button id="selectAll" hidden>全选</button>
@@ -69,10 +70,11 @@
         <main class="chat-panel">
           <div class="chat-toolbar">
             <div class="mode-switch">
-              <button id="parallelMode" class="active">共享对话</button
-              ><button id="flowMode">协作流程</button>
+              <button id="parallelMode" class="active">对话</button
+              ><button id="flowMode">自定义流程</button>
             </div>
-            <button id="editFlow" hidden>配置流程</button
+            <button id="cycle">↻ 起草 → 审核 → 修订</button
+            ><button id="editFlow" hidden>配置流程</button
             ><span id="flowSummary" hidden></span>
           </div>
           <div id="messages" class="messages" aria-live="polite"></div>
@@ -80,6 +82,7 @@
             <div id="handoff" hidden></div>
             <div id="recipientLine"></div>
             <div class="composer">
+              <div id="mentions" hidden></div>
               <textarea
                 id="prompt"
                 rows="2"
@@ -87,7 +90,8 @@
                 aria-label="消息内容"
               ></textarea>
               <div class="composer-actions">
-                <span id="composerHint">所选智能体将收到完整对话</span
+                <button id="at" title="指定智能体" type="button">@</button
+                ><span id="composerHint">所选智能体将收到完整对话</span
                 ><button id="stop" hidden>停止生成</button
                 ><button id="send" title="发送消息">发送</button>
               </div>
@@ -100,14 +104,17 @@
         </main>
         <section class="preview-panel" id="previewPanel">
           <div class="preview-heading">
-            <div>◫ <b>预览</b><span id="previewTag">工作区</span></div>
+            <div>◫ <b>工作成果</b><span id="previewTag">工作区</span></div>
             <button id="closePreview" class="icon-button" aria-label="收起预览">
               ×
             </button>
           </div>
           <div class="preview-tabs">
-            <button class="active" data-tab="content">内容预览</button
-            ><button data-tab="context">输入上下文</button>
+            <button data-tab="doc">文稿</button
+            ><button data-tab="versions">版本</button
+            ><button data-tab="reviews">审核</button
+            ><button class="active" data-tab="content">原文</button
+            ><button data-tab="context">上下文</button>
           </div>
           <div id="previewBody"></div>
           <div class="preview-footer">
@@ -168,7 +175,7 @@
         <h2>编排协作流程</h2>
         <button data-close="flowDialog">×</button>
       </div>
-      <p>自由选择执行者与输入来源。引用同一方案的步骤可以并行审核。</p>
+      <p>自由我的团队与输入来源。引用同一方案的步骤可以并行审核。</p>
       <div class="presets">
         <button data-preset="review">方案 + 审核</button
         ><button data-preset="multi">多人会审</button
@@ -210,8 +217,33 @@
         </div>
       </form>
     </dialog>
+    <div id="selectionTools" hidden>
+      <button data-part="review">审核选段</button
+      ><button data-part="revise">改写</button
+      ><button data-part="ask">追问</button>
+    </div>
+    <dialog id="cycleDialog">
+      <div class="dialog-heading">
+        <h2>一键协作</h2>
+        <button data-close="cycleDialog">×</button>
+      </div>
+      <p>起草和修订由同一位智能体完成。审核者会收到完整对话和初稿。</p>
+      <label
+        >任务<textarea
+          rows="3"
+          id="brief"
+          placeholder="描述你希望团队完成的任务"
+        ></textarea>
+      </label>
+      <label>起草与修订<select id="writer"></select></label>
+      <label>交叉审核<select id="critic"></select></label>
+      <label class="confirm"
+        ><input id="manual" type="checkbox" /> 审核后暂停，由我逐条采纳</label
+      >
+      <button class="primary" id="runCycle">开始协作</button>
+    </dialog>
     <div id="toast" role="status"></div>
-    <script src="app.js?v=4"></script>
-    <script src="bridge-client.js?v=4"></script>
+    <script src="app.js?v=5"></script>
+    <script src="bridge-client.js?v=5"></script>
   </body>
 </html>

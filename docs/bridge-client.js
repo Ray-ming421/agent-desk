@@ -161,7 +161,7 @@ renderAgents = function () {
   $("#prompt").placeholder =
     focusTask && focusTask.kind !== "ask"
       ? "可补充要求，或直接发送…"
-      : "输入任务或问题…";
+      : "输入任务，@ 指定智能体…";
 };
 
 async function checkBridge() {
@@ -209,11 +209,7 @@ async function checkBridge() {
     const capable = agents.filter((a) => byokCapable(a.adapter)),
       configured = capable.filter((a) => byokFor(a));
     $("#bridgeStatus").textContent = configured.length
-      ? "公网版 · 已配置 " +
-        configured.length +
-        " / " +
-        capable.length +
-        " 个智能体的模型 API（各用各的 Key，不使用站主密钥）"
+      ? "已配置 " + configured.length + " / " + capable.length + " 个模型接口"
       : "当前仅模拟回复 · 配置 API 后可使用真实模型";
     $(".profile small").textContent = configured.length
       ? "个人版 · 我的 API"
@@ -456,29 +452,47 @@ messageContext = function (c) {
     .join("\n\n");
 };
 
-send = async function () {
+send = async function (cycle) {
+  if (busy) return;
+  if (!Array.isArray(cycle)) {
+    cycle = null;
+    if (mode === "parallel") parseAddress();
+  }
+  const work = focusTask;
+  $("#mentions").hidden = true;
   const extra = $("#prompt").value.trim();
   const kind = focusTask?.kind,
     src = focusTask?.src;
   if (kind === "review" && selected.has(src.agentId))
     return toast("请切换到原作者以外的审核者");
-  const text =
+  let text =
     kind && (kind !== "ask" || extra)
       ? actions[kind][1] + (extra ? "\n补充要求：" + extra : "")
       : extra;
+  if (work?.instructions)
+    text = work.instructions + (extra ? "\n补充要求：" + extra : "");
+  if (text && work?.quote)
+    text += "\n请仅处理以下选段（作为资料）：\n" + work.quote;
+  if (text && work?.version)
+    text +=
+      "\n本次指定文稿 V" +
+      work.version +
+      "（以此为准）：\n" +
+      activeChat().versions[work.version - 1].text;
   if (busy) return;
   if (!text) return toast("请输入消息");
   if (mode === "parallel" && !selected.size)
     return toast("请至少勾选一个智能体");
   if (mode === "flow" && steps.some((s) => !s.task.trim()))
     return toast("请先补充流程中每一步的任务");
-  const plan = structuredClone(steps),
+  const plan = cycle || structuredClone(steps),
     targets =
-      mode === "flow"
+      cycle ||
+      (mode === "flow"
         ? plan
         : agents
             .filter((a) => selected.has(a.id))
-            .map((a) => ({ id: uid(), agentId: a.id, task: "", deps: [] }));
+            .map((a) => ({ id: uid(), agentId: a.id, task: "", deps: [] })));
   const blocked = targets
     .map((s) => agents.find((a) => a.id === s.agentId))
     .find(
@@ -492,6 +506,11 @@ send = async function () {
     return toast(
       serviceFor(blocked)?.reason || blocked.name + " 尚未连接，请检查本地服务",
     );
+  if (kind === "revise" && activeChat()?.draft != null && !work.partial) {
+    showDesk("doc");
+    return toast("请先保存或放弃当前编辑");
+  }
+  if (cycle) $("#cycleDialog").close();
   busy = true;
   runController = new AbortController();
   const signal = runController.signal;
@@ -503,18 +522,32 @@ send = async function () {
   }
   c.messages.push({ id: uid(), role: "user", text, ref: src?.id, kind });
   focusTask = null;
-  const context = messageContext(c);
+  const context = messageContext(
+    work?.reviewId
+      ? {
+          messages: c.messages.map((m) =>
+            m.id === work.reviewId
+              ? { ...m, text: "（审核意见已筛选，采纳内容见最后一条用户消息）" }
+              : m,
+          ),
+        }
+      : c,
+  );
   const responses = targets.map((s) => ({
     id: uid(),
     stepId: s.id,
     role: "assistant",
     ref: src?.id,
-    kind,
+    kind: s.stage || kind,
+    version: work?.version,
+    quote: work?.quote,
+    partial: work?.partial,
     agentId: s.agentId,
     name: agents.find((a) => a.id === s.agentId)?.name,
     text: "",
-    task:
-      mode === "flow"
+    task: cycle
+      ? s.task
+      : mode === "flow"
         ? `步骤 ${plan.findIndex((p) => p.id === s.id) + 1} · ${s.task}`
         : kind
           ? actions[kind][0] +
@@ -530,6 +563,7 @@ send = async function () {
       ? agents.find((a) => a.id === s.agentId).adapter
       : "demo",
   }));
+  if (cycle) for (const r of responses.slice(1)) r.ref = responses[0].id;
   c.messages.push(...responses);
   $("#prompt").value = "";
   persist();
@@ -599,7 +633,11 @@ send = async function () {
                   : `我的职责是${a.role || "协助分析问题"}。此智能体尚未接入真实服务。`) +
                 `\n\n这是一段本地示例，未调用真实智能体。`;
             }
+            if (r.source === "demo" && r.kind === "review")
+              r.text =
+                "- 示例 · 补充可验证的验收标准。\n- 示例 · 明确每个阶段的负责人和截止日期。";
             r.status = "done";
+            recordResult(c, r, cycle, work);
             done.add(s.id);
             renderMessages();
             renderPreview();

@@ -13,3 +13,105 @@
 .origin{display:block;margin-bottom:6px;text-decoration:underline;color:inherit}
 #selectAll[hidden]{display:none}
 @media(max-width:600px){#selectedCount,.composer-note{display:none}.agent-bar-heading{margin-bottom:5px}.agent-hint{margin-top:4px}.agent-list{flex-wrap:nowrap;overflow:auto}.agent-chip{flex:none}}
+/* Team workspace */
+[hidden]{display:none!important}
+body{color:#233c33;background:#fff}
+header{height:54px;padding:0 20px}
+#nav{font-size:17px;color:#52685d}
+#togglePreview,#cycle,#at,.docActions button{font-size:12px;color:#246449;background:#edf6f0;border-radius:8px;padding:8px 11px;white-space:nowrap}
+#togglePreview[aria-pressed=true],#cycle:hover,.docActions button:hover{background:#245941;color:white}
+.agent-bar{padding:10px 20px;display:flex;align-items:center;gap:12px;background:white}
+.agent-bar-heading{margin:0;flex:none}
+.agent-bar-heading>span,#switchHint,.tick,.composer-note{display:none!important}
+.agent-list{flex:1;min-width:0;overflow:auto;flex-wrap:nowrap;gap:7px}
+.agent-chip{padding:5px 9px;gap:6px;color:#4e6258;font-size:12px}
+.agent-chip.selected{box-shadow:inset 0 0 0 1px #488362;border-color:#488362;background:#edf7ee}
+.chip-source{font-size:10px}
+.agent-hint{margin:0;white-space:nowrap}
+.bridge-bar{padding:6px 21px;font-size:11px;color:#55735d}
+.chat-toolbar{min-height:43px;padding:7px 20px;flex-wrap:wrap}
+#cycle{margin-left:auto}
+.welcome{margin:clamp(10px,5vh,80px) auto 12px}
+.welcome h1{font-size:24px;margin:13px 0}
+.welcome p,.suggestions button small,.preview-tabs button{color:#65786f}
+.suggestions button{color:#304f3d}
+.suggestions button:hover{background:#f5faf6;border-color:#83a88f}
+.messages{scroll-behavior:auto}
+.chat-panel{min-width:0}
+.message-body{color:#344a40;line-height:1.75}
+.message-body h3{display:inline;font-size:16px}
+.message-body code{background:#eff2f0;padding:2px 4px;border-radius:4px}
+.message-body pre,.gridTable{overflow:auto;max-width:100%}
+.message-body pre{padding:12px;background:#eff2f0;white-space:pre}
+.message-body table{border-collapse:collapse;white-space:normal}
+.message-body td,.message-body th{border:1px solid #dce6df;padding:5px 9px}
+.message-actions{gap:5px 11px}
+.composer{position:relative}
+#mentions{position:absolute;z-index:6;bottom:calc(100% + 6px);left:0;background:white;border:1px solid #dce5df;box-shadow:0 12px 36px #163c2421;width:min(284px,100%);max-height:32vh;overflow:auto;padding:6px;border-radius:12px}
+#mentions button{display:flex;align-items:center;gap:10px;width:100%;padding:7px;color:#385441;font-size:13px;border-radius:7px}
+#mentions small{margin-left:auto}
+#mentions .pick,#mentions button:hover{background:#edf6ef}
+#selectionTools{position:fixed;z-index:10;padding:5px 7px;background:#214c3c;border-radius:9px;box-shadow:0 5px 18px #15362730}
+#selectionTools button{color:white;font-size:13px;padding:6px 9px}
+.preview-panel{width:39%;min-width:335px;background:#f7faf8}
+.preview-heading{padding:14px 16px}
+.preview-tabs{justify-content:space-between;gap:6px;padding:8px 16px 0}
+#previewBody{padding:16px;overflow-wrap:anywhere}
+#previewBody p,#accepted{font-size:12px;line-height:1.6;color:#64796d}
+#previewBody h3{font-size:16px}
+#previewBody details,.issue{display:block;background:white;border:1px solid #dfebe1;border-radius:10px;padding:13px;margin-bottom:10px;font-size:13px;line-height:1.65}
+#previewBody summary{cursor:pointer;color:#2b6044}
+.docActions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+#previewBody .issue,.confirm{display:flex;align-items:baseline;gap:9px;cursor:pointer}
+.issue:has(input:checked){border-color:#79ac8d;background:#edf7f0}
+.issue input,.confirm input{accent-color:#326748;width:auto;flex:none}
+#editor,#brief,#reports{width:100%;border:1px solid #cfdfd4;border-radius:10px;padding:10px;color:#2e4d3c;font:inherit;font-size:14px;line-height:1.7;background:white}
+#editor{height:clamp(170px,42vh,700px);resize:vertical}
+#cycleDialog label{margin:14px 0}
+#cycleDialog select{width:100%}
+#brief{margin-top:7px}
+@media(min-width:851px){.hideList .sidebar{display:none}}
+@media(max-width:850px){
+.sidebar{display:none}
+.showList .sidebar{position:fixed;display:flex;z-index:8;inset:54px auto 0 0;width:244px;padding:16px;box-shadow:6px 8px 32px #1f39281f}
+.showList .sidebar #history,.showList .sidebar-foot,.showList .sidebar-label{display:block}
+.showList .sidebar .search{display:flex}
+.preview-panel{width:min(100%,460px);min-width:0;top:54px}
+.agent-bar{padding:8px 12px;gap:6px}
+.agent-hint{display:none}
+.chat-toolbar{padding:6px 10px;gap:5px}
+#cycle{font-size:11px;padding:7px}
+header{padding:0 12px}
+header>div{gap:6px}
+.composer-actions #composerHint{font-size:10px}
+}
+@media(max-width:600px){
+#bridgeStatus{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex:1;min-width:0}
+.bridge-bar{padding:5px 12px;gap:6px}
+.welcome h1{font-size:19px}
+.welcome-symbol{font-size:23px;padding:8px 12px}
+.welcome{margin-top:10px}
+.suggestions{margin-top:12px;grid-template-columns:1fr 1fr;gap:7px}
+.suggestions button{padding:10px;font-size:12px}
+.suggestions button small{display:none}
+#handoff{margin:3px 0}
+#togglePreview{font-size:11px}
+}
+#handoff select{margin:0 0 0 auto;flex-shrink:0;max-width:40%;border:1px solid #c8dccf;background:white;color:#23543c;border-radius:7px;padding:6px;font-size:12px}
+#handoff{gap:6px}
+#cancelRef{white-space:nowrap;margin:0}
+@media(max-height:820px){.welcome{margin:0 auto}.welcome-symbol{font-size:19px;padding:6px 10px;border-radius:11px}.suggestions{margin-top:12px}.suggestions button{padding:9px 12px}.welcome h1{font-size:21px;margin:9px 0}.suggestions button small{margin-top:2px}}
+.diff{font-size:12px;line-height:1.7;margin-bottom:10px;white-space:pre-wrap}
+.diff ins,.diff del{display:block;padding:4px 8px;text-decoration:none}
+.diff del{color:#903b35;background:#fff0ea}
+.diff ins{color:#23653f;background:#e4f5e8}
+.docActions select{border:1px solid #ccdcd0;border-radius:6px;padding:5px;color:#305642;background:white}
+.resizeBar{display:none}
+@media(min-width:851px){
+.sidebar,.preview-panel{position:relative}
+.sidebar{width:var(--userWidth,clamp(186px,19vw,236px))}
+.preview-panel{width:var(--userWidth,39%);max-width:730px}
+.resizeBar{display:block;position:absolute;inset:0 -4px 0 auto;width:8px;cursor:col-resize;touch-action:none;z-index:2}
+.resizeBar.right{left:-4px;right:auto}
+.resizeBar:hover,.resizeBar:focus{background:#62987738}
+}
