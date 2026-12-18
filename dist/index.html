@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Agent Desk · 团队工作台</title>
-    <link rel="stylesheet" href="style.css?v=8" />
+    <link rel="stylesheet" href="style.css?v=9" />
   </head>
   <body>
     <aside class="sidebar">
@@ -65,7 +65,7 @@
           ><input type="checkbox" id="liveEnabled" checked />
           使用真实本地回复</label
         ><button id="checkBridge">检查连接</button
-        ><button id="accessHelp">会员 / 本机 Agent</button>
+        ><button id="executionSettings" hidden>执行模式</button><button id="accessHelp">会员 / 本机 Agent</button>
       </section>
       <div class="panels">
         <main class="chat-panel">
@@ -175,6 +175,7 @@
         <button type="submit" class="primary">添加智能体</button>
       </form>
     </dialog>
+    <dialog id="executionDialog"><div class="dialog-heading"><h2>智能体执行模式</h2><button data-close="executionDialog">×</button></div><p>自动选择优先使用已连接的 CLI，其次使用可用的桌面连接器。设置保存在当前浏览器。</p><div id="executionRows"></div><button class="primary" id="saveExecution">保存设置</button></dialog>
     <dialog id="transfer">
       <div class="dialog-heading">
         <h2>会员与本机 Agent</h2>
@@ -306,7 +307,7 @@
       <button class="primary" id="runCycle">开始协作</button>
     </dialog>
     <div id="toast" role="status"></div>
-    <script src="app.js?v=8"></script>
-    <script src="bridge-client.js?v=8"></script>
+    <script src="app.js?v=9"></script>
+    <script src="bridge-client.js?v=9"></script>
   </body>
 </html>

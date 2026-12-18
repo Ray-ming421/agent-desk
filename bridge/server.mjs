@@ -28,7 +28,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
   const traeLoggedIn=traeStatus.status===0 && !/not logged in/i.test(traeStatus.stdout+traeStatus.stderr);
   let codexVersion='',codexInstalled=false,codexLoggedIn=false;
   try{codexVersion=execFileSync(codexCommand,['--version'],{encoding:'utf8',env:codexEnvironment(),timeout:5000,stdio:['ignore','pipe','ignore']}).trim();codexInstalled=true;const login=spawnSync(codexCommand,['login','status'],{env:codexEnvironment(),timeout:5000,stdio:'ignore'});codexLoggedIn=login.status===0;}catch{}
-  const traeDesktop=!traeLoggedIn && probeDesktop();
+  const traeDesktop=probeDesktop();
   let dshAvailable=false;
   try{
     const help=execFileSync(dshCommand,['--help'],{env:dshEnvironment(),timeout:4000,encoding:'utf8',stdio:['ignore','pipe','ignore']})
@@ -40,7 +40,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
     'chatgpt':{available:false,installed:false,provider:'ChatGPT',model:'',label:'ChatGPT',endpoint:'/api/chatgpt',reason:'ChatGPT 独立服务尚未接入；当前可使用已登录的 Codex'},
     'claude-code':{available,installed:available,version:scrub(version),provider,model:scrub(configuredModel),label:'Claude Code',endpoint:'/api/claude',reason:available?'':'未找到 Claude Code'},
     'workbuddy':{available:wbInstalled,installed:wbInstalled,version:scrub(wbVersion),provider:'WorkBuddy',model:'沿用本机默认模型',label:'WorkBuddy',endpoint:'/api/workbuddy',reason:wbInstalled?'':'未找到 WorkBuddy 内置 CLI'},
-    'trae':{desktop:traeDesktop,available:traeLoggedIn||traeDesktop,installed:!traeStatus.error,provider:'Trae',model:'',label:'Trae',endpoint:'/api/trae',reason:'请完成 TRAE CLI 登录，或用桌面转交'}
+    'trae':{desktop:traeDesktop&&!traeLoggedIn,desktopReady:traeDesktop,cliReady:traeLoggedIn,available:traeLoggedIn||traeDesktop,installed:!traeStatus.error,provider:'Trae',model:'',label:'Trae',endpoint:'/api/trae',reason:'请完成 TRAE CLI 登录，或用桌面转交'}
   };
   let running = 0;
   const controllers = new Set();
@@ -64,12 +64,17 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
       try { for await (const chunk of req) { bodySize += chunk.length; if (bodySize > 600000) { json(res,413,{error:'上下文过长，请新建对话或减少内容'}); return; } body += chunk; } } catch { return; }
       let data; try { data=JSON.parse(body); } catch { return json(res,400,{error:'无效的 JSON 请求'}); }
       if (typeof data?.prompt !== 'string' || !data.prompt.trim() || data.prompt.length > 250000) return json(res,400,{error:'请输入有效内容，上下文不能超过 250000 字符'});
+      const mode=data.executionMode??'auto';
+      if(!['auto','desktop','cli'].includes(mode)) return json(res,400,{error:'无效的执行模式'});
+      if(mode==='desktop' && (key!=='trae'||!traeDesktop)) return json(res,409,{error:'该智能体的桌面自动模式不可用'});
+      if(mode==='cli' && key==='trae' && !traeLoggedIn) return json(res,409,{error:'TRAE CLI 尚未登录'});
+      const useDesktop=key==='trae' && (mode==='desktop'||(mode==='auto'&&!traeLoggedIn&&traeDesktop));
       const controller = new AbortController(); controllers.add(controller); running++;
       res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store','X-Accel-Buffering':'no'});
       const send = event => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(event)+'\n'); };
       const heartbeat = setInterval(()=>send({type:'ping'}),10000);
       res.on('close',()=>{ if (!res.writableEnded) controller.abort(); });
-      try { const invoke=key==='trae'?(traeDesktop?runDesktop:runTrae):key==='dsh'?dshRunner:key==='workbuddy'?workbuddyRunner:key==='codex'?codexRunner:runner; const result=await invoke({prompt:data.prompt,cwd:runtime,command:key==='trae'?traePath:key==='dsh'?dshCommand:key==='workbuddy'?process.execPath:key==='codex'?codexCommand:command,script:workbuddyScript,signal:controller.signal,timeoutMs,onEvent:e=>send({...e,...(e.text!==undefined?{text:scrub(e.text)}:{})})}); send({type:'done',text:scrub(result.text),model:scrub(result.model),provider:service.provider}); }
+      try { const invoke=key==='trae'?(useDesktop?runDesktop:runTrae):key==='dsh'?dshRunner:key==='workbuddy'?workbuddyRunner:key==='codex'?codexRunner:runner; const result=await invoke({prompt:data.prompt,cwd:runtime,command:key==='trae'?traePath:key==='dsh'?dshCommand:key==='workbuddy'?process.execPath:key==='codex'?codexCommand:command,script:workbuddyScript,signal:controller.signal,timeoutMs,onEvent:e=>send({...e,...(e.text!==undefined?{text:scrub(e.text)}:{})})}); send({type:'done',text:scrub(result.text),model:scrub(result.model),provider:service.provider}); }
       catch (error) { send({type:'error',code:error.code||'bridge_error',message:error.code?error.message:'本地服务执行失败，请重试'}); }
       finally { clearInterval(heartbeat); controllers.delete(controller); running--; if (!res.writableEnded) res.end(); }
       return;

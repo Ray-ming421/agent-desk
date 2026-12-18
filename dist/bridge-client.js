@@ -106,7 +106,38 @@ if (!isLocal)
   agents = agents.map((a) =>
     a.adapter === "demo" || !a.adapter ? { ...a, adapter: "api" } : a,
   );
+let executionModes=read('ad-local-execution-modes',{})||{};
+function modeFor(agent){return executionModes[agent?.id]||'auto'}
+function capabilities(agent){
+ const service=bridge.agents?.[agent?.adapter];
+ return {cli:service?.cliReady??!!service?.available,desktop:!!service?.desktopReady}
+}
+$("#executionSettings").hidden=!isLocal;
+$("#executionSettings").onclick=()=>{
+ const rows=$("#executionRows");rows.replaceChildren();
+ for(const agent of agents){
+ const label=document.createElement('label');label.textContent=agent.name;
+ const select=document.createElement('select');select.dataset.id=agent.id;
+ const flags=capabilities(agent);
+ for(const [value,text] of [['auto','自动选择'],['cli','CLI'],['desktop','桌面自动']]){
+ const available=value==='auto'||flags[value];
+ const option=new Option(text+(available?'':'（不可用）'),value);
+ option.disabled=!available;select.add(option);
+ }
+ select.value=modeFor(agent);label.append(select);rows.append(label)
+ }
+ $("#executionDialog").showModal()
+};
+$("#saveExecution").onclick=()=>{
+ const next=Object.fromEntries(Array.from($("#executionRows").querySelectorAll("select"),el=>[el.dataset.id,el.value]));
+ write('ad-local-execution-modes',next);executionModes=next;
+ $("#executionDialog").close();renderAgents();toast('已保存执行模式')
+};
 function serviceFor(a) {
+  if(isLocal&&modeFor(a)!=='auto'){
+    const mode=modeFor(a),service=bridge.agents?.[a?.adapter];
+    return {...service,available:capabilities(a)[mode],desktop:mode==='desktop',reason:'当前选择的执行模式不可用，请打开「执行模式」检查设置'}
+  }
   if (isLocal)
     return (
       bridge.agents?.[a?.adapter] ||
@@ -172,7 +203,7 @@ renderAgents = function () {
       inline: "nearest",
     });
   $("#byokConfig").disabled = busy;
-  $("#accessHelp").disabled = busy;
+  $("#accessHelp").disabled = busy;$("#executionSettings").disabled=busy;
   $("#attach").disabled = busy;
   $("#liveEnabled").disabled = busy;
   $("#stop").hidden = !busy;
@@ -284,7 +315,7 @@ async function callLocalAgent(r, signal, images) {
   const response = await fetch(service.endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt: r.input }),
+    body: JSON.stringify({ prompt: r.input, executionMode:modeFor(agentFor(r)) }),
     signal,
   });
   if (!response.ok) {
@@ -486,7 +517,7 @@ send = async function (cycle) {
     cycle = null;
     if (mode === "parallel") parseAddress();
   }
-  if(isLocal&&!cycle&&mode==="parallel"&&selected.size===1&&selected.has("Trae")&&!bridge.agents?.trae?.available){
+  if(isLocal&&!cycle&&mode==="parallel"&&selected.size===1&&selected.has("Trae")&&modeFor(agents.find(a=>a.id==="Trae"))==="auto"&&!bridge.agents?.trae?.available){
     if(hasPictures())return toast("请先移除附件，或在 TRAE 桌面中自行粘贴图片")
     return openTransfer("TRAE")
   }
