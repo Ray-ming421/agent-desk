@@ -46,8 +46,10 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
     const actualPort = server.address()?.port || port, host = `127.0.0.1:${actualPort}`, origin = `http://${host}`;
     res.setHeader('X-Content-Type-Options','nosniff'); res.setHeader('Referrer-Policy','no-referrer'); res.setHeader('Cross-Origin-Resource-Policy','same-origin');
     if (req.headers.host !== host) return json(res,403,{error:'不支持的访问地址，请使用 127.0.0.1'});
-    if ((req.headers.origin && req.headers.origin !== origin) || (req.headers['sec-fetch-site'] && !['same-origin','none'].includes(req.headers['sec-fetch-site']))) return json(res,403,{error:'仅接受本地工作台同源请求'});
     const url = new URL(req.url, origin);
+    const openingHome = req.method === 'GET' && ['/', '/index.html'].includes(url.pathname)
+      && req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document';
+    if (!openingHome && ((req.headers.origin && req.headers.origin !== origin) || (req.headers['sec-fetch-site'] && !['same-origin','none'].includes(req.headers['sec-fetch-site'])))) return json(res,403,{error:'仅接受本地工作台同源请求'});
     if (req.method === 'GET' && url.pathname === '/api/status') return json(res,200,{service:'agent-desk-bridge',available:Object.values(services).some(s=>s.available),version:scrub(version),provider,model:scrub(configuredModel),mode:'conversation',running,agents:services});
     if (req.method === 'POST' && ['/api/dsh','/api/claude','/api/workbuddy','/api/trae','/api/codex','/api/chatgpt'].includes(url.pathname)) {
       if (!cookieValid(req) || req.headers.origin !== origin || !/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return json(res,403,{error:'请从本地工作台发送请求'});
