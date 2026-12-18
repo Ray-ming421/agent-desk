@@ -2,6 +2,15 @@
 
 三栏对话界面，支持多智能体选择、Codex / Claude Code / WorkBuddy 真实回复、上下文追问、流程编排和结果预览。
 
+## 公网版（自带模型 Key，BYOK）
+
+GitHub Pages 地址：https://ray-ming421.github.io/agent-desk/
+
+公网版不包含任何站主密钥，也不访问站主服务器：访问者点击页面上的「配置我的 API」，填写自己的 OpenAI 兼容接口（如 DeepSeek、OpenAI）的 Base URL、API Key 和模型名。Key 只保存在访问者自己浏览器的 localStorage 中，请求由浏览器直接发往访问者填写的接口地址。配置后 Claude Code / Codex / WorkBuddy / Trae / ChatGPT 五个角色均可用访问者自己的 Key 真实回复，并支持协作流程；未配置时进入演示模式。
+
+- 公网版是纯静态站点，部署内容为 `dist/` 目录，由 GitHub Actions 发布到 GitHub Pages。
+- 浏览器需能直接访问所用模型 API（DeepSeek、OpenAI 已确认支持跨域）。
+
 ## 使用
 
 1. 双击本目录的 `启动工作台.command`，或在本目录运行 `npm start`。
