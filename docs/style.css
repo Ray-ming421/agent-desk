@@ -115,3 +115,10 @@ header>div{gap:6px}
 .resizeBar.right{left:-4px;right:auto}
 .resizeBar:hover,.resizeBar:focus{background:#62987738}
 }
+#byokDialog{width:min(94vw,560px);max-height:94dvh}
+#byokList{max-height:49dvh;overflow:auto}
+.byok-card select{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid #c9dace;background:#fafdfb;border-radius:8px;color:#264f39;font-size:14px}
+.autoUrl{font-size:11px;color:#58715f;overflow-wrap:anywhere;margin:7px 0}
+#keyError{color:#9f3e33;font-size:13px}
+#byokDialog .notice{font-size:11px;line-height:1.5;padding:9px}
+.byok-quick button{color:#48694f}

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Agent Desk · 团队工作台</title>
-    <link rel="stylesheet" href="style.css?v=5" />
+    <link rel="stylesheet" href="style.css?v=6" />
   </head>
   <body>
     <aside class="sidebar">
@@ -196,17 +196,16 @@
     </dialog>
     <dialog id="byokDialog">
       <div class="dialog-heading">
-        <h2>配置各智能体的模型 API</h2>
+        <h2>配置我的 API</h2>
         <button data-close="byokDialog">×</button>
       </div>
       <p>
-        公网版不使用任何站主的密钥。每个智能体可单独填写自己的 OpenAI 兼容接口与
-        Key（例如 Claude Code 用 Anthropic、Codex / ChatGPT 用 OpenAI、Trae
-        用火山方舟、WorkBuddy 用腾讯混元），Key
-        只保存在你本机浏览器，直接发送到你填写的接口地址；全部留空时可演示，配置后请选择已配置的智能体。
+        为需要的智能体选择模型，粘贴对应的
+        Key。接口地址自动匹配，其他智能体可留空。
       </p>
       <form id="byokForm">
         <div id="byokList"></div>
+        <div id="keyError" role="alert"></div>
         <div class="notice">
           API Key
           仅保存在当前浏览器的本地存储中，不会上传到本站或分享给其他访问者；清除浏览器数据即可删除。
@@ -243,7 +242,7 @@
       <button class="primary" id="runCycle">开始协作</button>
     </dialog>
     <div id="toast" role="status"></div>
-    <script src="app.js?v=5"></script>
-    <script src="bridge-client.js?v=5"></script>
+    <script src="app.js?v=6"></script>
+    <script src="bridge-client.js?v=6"></script>
   </body>
 </html>

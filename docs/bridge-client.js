@@ -682,127 +682,200 @@ $("#liveEnabled").onchange = () => {
 };
 
 /* 公网版：为每个智能体分别配置 / 清除自己的模型 API（不同模型可用不同 Key） */
-const deepseekPreset = {
-  name: "DeepSeek",
-  baseUrl: "https://api.deepseek.com/v1",
-  model: "deepseek-chat",
-};
-const byokPresetsByAdapter = {
-  "claude-code": [
-    {
-      name: "Anthropic",
-      baseUrl: "https://api.anthropic.com/v1",
-      model: "claude-sonnet-4-5",
-    },
-    deepseekPreset,
+const catalog = [
+  [
+    "OpenAI",
+    "https://api.openai.com/v1",
+    ["gpt-5.4-mini", "gpt-5.4", "gpt-5-mini", "gpt-4o-mini"],
   ],
-  codex: [
-    {
-      name: "OpenAI",
-      baseUrl: "https://api.openai.com/v1",
-      model: "gpt-5-codex",
-    },
-    deepseekPreset,
+  [
+    "DeepSeek",
+    "https://api.deepseek.com/v1",
+    ["deepseek-v4-flash", "deepseek-v4-pro"],
   ],
-  chatgpt: [
-    {
-      name: "OpenAI",
-      baseUrl: "https://api.openai.com/v1",
-      model: "gpt-4o-mini",
-    },
-    deepseekPreset,
+  [
+    "Anthropic",
+    "https://api.anthropic.com/v1",
+    ["claude-sonnet-4-6", "claude-haiku-4-5"],
   ],
-  workbuddy: [
-    {
-      name: "腾讯混元",
-      baseUrl: "https://api.hunyuan.cloud.tencent.com/v1",
-      model: "hunyuan-turbos-latest",
-    },
-    deepseekPreset,
+  [
+    "腾讯混元",
+    "https://api.hunyuan.cloud.tencent.com/v1",
+    ["hunyuan-turbos-latest"],
   ],
-  trae: [
-    {
-      name: "火山方舟",
-      baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
-      model: "doubao-seed-1-6",
-    },
-    deepseekPreset,
+  [
+    "火山方舟",
+    "https://ark.cn-beijing.volces.com/api/v3",
+    ["deepseek-v4-1-flash-261017"],
   ],
-};
-const presetsForAdapter = (adapter) =>
-  byokPresetsByAdapter[adapter] || [
-    deepseekPreset,
-    {
-      name: "OpenAI",
-      baseUrl: "https://api.openai.com/v1",
-      model: "gpt-4o-mini",
-    },
-  ];
+  [
+    "阿里云百炼 · 北京",
+    "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    ["qwen-plus", "qwen-turbo", "qwen-max"],
+  ],
+];
+const rows = () => Array.from($("#byokList").children);
 function renderByokList() {
-  const map = byokMap(),
-    list = agents.filter((a) => byokCapable(a.adapter));
-  if (!$("#byokList")) return;
-  $("#byokList").innerHTML = list
-    .map((a) => {
-      const c = map[a.id] || {},
-        ok = !!(c.baseUrl && c.apiKey),
-        presets = presetsForAdapter(a.adapter),
-        hint = presets[0];
-      return `<article class="byok-card" data-agent="${esc(a.id)}"><div class="byok-head">${icon(a)}<b>${esc(a.name)}</b><small class="${ok ? "ok" : ""}">${ok ? "已配置 · " + esc(c.model || "自定义模型") : "未配置 · 演示模式"}</small></div><label>接口地址（Base URL）<input data-f="baseUrl" value="${esc(c.baseUrl || "")}" placeholder="${esc(hint.baseUrl)}" autocomplete="off"></label><label>API Key<input data-f="apiKey" type="password" value="${esc(c.apiKey || "")}" placeholder="sk-..." autocomplete="off"></label><label>模型名称<input data-f="model" value="${esc(c.model || "")}" placeholder="${esc(hint.model)}" autocomplete="off"></label><div class="byok-quick">${presets.map((p, i) => `<button type="button" data-preset="${i}">填入 ${esc(p.name)} 地址</button>`).join("")}<button type="button" data-clear-row>清空此项</button></div></article>`;
-    })
-    .join("");
+  const saved = byokMap();
+  const list = $("#byokList");
+  list.replaceChildren();
+  for (const a of agents.filter((a) => byokCapable(a.adapter))) {
+    const old = saved[a.id];
+    const card = document.createElement("article");
+    card.className = "byok-card";
+    card.dataset.agent = a.id;
+    card.innerHTML = `<div class="byok-head">${icon(a)}<b>${esc(a.name)}</b><small></small></div>
+ <label>选择模型<select data-model></select></label>
+ <div class="autoUrl"></div>
+ <div data-custom hidden><label>兼容接口地址<input type="url" autocomplete="off" data-url></label><label>自定义模型 ID<input data-id autocomplete="off"></label></div>
+ <label>API Key<input type="password" placeholder="粘贴所选服务商的 Key" autocomplete="new-password" data-key></label>
+ <div class="byok-quick"><button type="button" data-reuse>复用同一服务商的 Key</button><button type="button" data-clear>清空此项</button></div>`;
+    list.append(card);
+    const select = card.querySelector("select"),
+      key = card.querySelector("[data-key]"),
+      url = card.querySelector("[data-url]"),
+      id = card.querySelector("[data-id]");
+    const preferred =
+      { "claude-code": 2, workbuddy: 3, trae: 4 }[a.adapter] || 0;
+    for (const [i, [name, base, models]] of catalog.entries()) {
+      const group = document.createElement("optgroup");
+      group.label = name;
+      models.forEach((model) =>
+        group.append(new Option(name + " · " + model, i + "/" + model)),
+      );
+      select.append(group);
+    }
+    select.add(new Option("其他 · 自定义兼容接口", "other"));
+    const match = catalog.findIndex(
+      ([, base, models]) =>
+        old && base === old.baseUrl && models.includes(old.model),
+    );
+    select.value = old
+      ? match < 0
+        ? "other"
+        : match + "/" + old.model
+      : preferred + "/" + catalog[preferred][2][0];
+    if (old) {
+      key.value = old.apiKey;
+      url.value = old.baseUrl;
+      id.value = old.model || "deepseek-chat";
+    }
+    let previous = old?.baseUrl;
+    card.config = () => {
+      const [i, model] = select.value.split("/");
+      return {
+        baseUrl: model ? catalog[i][1] : url.value.trim(),
+        model: model || id.value.trim(),
+        apiKey: key.value.trim(),
+      };
+    };
+    function update() {
+      const { baseUrl, apiKey } = card.config();
+      const custom = select.value === "other";
+      card.querySelector("[data-custom]").hidden = !custom;
+      card.querySelector(".autoUrl").textContent = custom
+        ? "仅使用你信任的兼容接口"
+        : "自动匹配 · " + baseUrl;
+      const state = card.querySelector("small");
+      state.textContent = apiKey
+        ? "已填 Key"
+        : card.changed
+          ? "待填写 Key"
+          : "未配置";
+      state.className = apiKey ? "ok" : "";
+      card.querySelector("[data-reuse]").hidden =
+        custom ||
+        !rows().some(
+          (r) =>
+            r !== card &&
+            r.config &&
+            r.config().baseUrl === baseUrl &&
+            r.config().apiKey,
+        );
+    }
+    card.update = update;
+    function change() {
+      const base = card.config().baseUrl;
+      if (previous !== base) key.value = "";
+      previous = base;
+      card.changed = true;
+      rows().forEach((r) => r.update());
+    }
+    select.onchange = change;
+    url.oninput = change;
+    key.oninput = change;
+    id.oninput = change;
+    card.querySelector("[data-clear]").onclick = () => {
+      key.value = "";
+      card.changed = false;
+      rows().forEach((r) => r.update());
+    };
+    card.querySelector("[data-reuse]").onclick = () => {
+      const matches = rows().filter(
+        (r) =>
+          r !== card &&
+          r.config().baseUrl === card.config().baseUrl &&
+          r.config().apiKey,
+      );
+      if (!matches.length) return;
+      const source = matches[0];
+      if (
+        confirm("复用 " + source.querySelector("b").textContent + " 的 Key？")
+      ) {
+        key.value = source.config().apiKey;
+        change();
+      }
+    };
+    previous = card.config().baseUrl;
+  }
+  rows().forEach((r) => r.update());
+  $("#keyError").textContent = "";
 }
 function openByok() {
   renderByokList();
-  if ($("#byokDialog")) $("#byokDialog").showModal();
+  $("#byokDialog").showModal();
+  $("#byokList").scrollTop = 0;
 }
-if ($("#byokConfig")) $("#byokConfig").onclick = openByok;
-if ($("#byokList"))
-  $("#byokList").onclick = (e) => {
-    const card = e.target.closest("[data-agent]");
-    if (!card) return;
-    const agent = agents.find((a) => a.id === card.dataset.agent);
-    if (e.target.dataset.preset !== undefined && agent) {
-      const p = presetsForAdapter(agent.adapter)[
-        Number(e.target.dataset.preset)
-      ];
-      if (!p) return;
-      card.querySelector('[data-f="baseUrl"]').value = p.baseUrl;
-      const m = card.querySelector('[data-f="model"]');
-      if (!m.value.trim()) m.value = p.model;
+$("#byokConfig").onclick = openByok;
+$("#byokDialog").addEventListener("close", () =>
+  $("#byokList").replaceChildren(),
+);
+$("#byokForm").onsubmit = (e) => {
+  e.preventDefault();
+  const map = {};
+  for (const card of rows()) {
+    const config = card.config();
+    if (!config.apiKey && !card.changed) continue;
+    const invalid = !config.apiKey
+      ? "请粘贴 API Key，或点击清空此项"
+      : !config.model
+        ? "请选择模型"
+        : !/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(
+              config.baseUrl,
+            )
+          ? "请使用 HTTPS 或本机接口"
+          : "";
+    if (invalid) {
+      $("#keyError").textContent =
+        card.querySelector("b").textContent + " · " + invalid;
+      card.scrollIntoView({ block: "nearest" });
+      return;
     }
-    if (e.target.hasAttribute("data-clear-row"))
-      card.querySelectorAll("input").forEach((i) => (i.value = ""));
-  };
-if ($("#byokForm"))
-  $("#byokForm").onsubmit = (e) => {
-    e.preventDefault();
-    const map = {};
-    for (const card of $("#byokList").querySelectorAll("[data-agent]")) {
-      const id = card.dataset.agent,
-        get = (f) => card.querySelector(`[data-f="${f}"]`).value.trim();
-      const name = agentFor({ agentId: id }).name,
-        baseUrl = get("baseUrl"),
-        apiKey = get("apiKey"),
-        model = get("model") || "deepseek-chat";
-      if (!baseUrl && !apiKey) continue;
-      if (!/^https?:\/\/.+/i.test(baseUrl))
-        return toast("「" + name + "」的接口地址需以 http(s):// 开头");
-      if (!apiKey) return toast("「" + name + "」缺少 API Key");
-      map[id] = { baseUrl, apiKey, model };
-    }
-    write(BYOK_KEY, map);
-    $("#byokDialog").close();
-    checkBridge();
-    toast(
-      Object.keys(map).length
-        ? "已保存 " + Object.keys(map).length + " 个智能体的 API 配置"
-        : "未配置任何智能体，当前为演示模式",
-    );
-  };
+    map[card.dataset.agent] = config;
+  }
+  try {
+    localStorage.setItem(BYOK_KEY, JSON.stringify(map));
+  } catch {
+    return ($("#keyError").textContent = "浏览器存储不可用，未保存");
+  }
+  $("#byokDialog").close();
+  checkBridge();
+  toast("已保存 " + Object.keys(map).length + " 个智能体的配置");
+};
 if ($("#byokClear"))
   $("#byokClear").onclick = () => {
     try {
+      if (!confirm("确定清除本浏览器全部个人 API 配置？")) return;
       localStorage.removeItem(BYOK_KEY);
     } catch {}
     $("#byokDialog").close();
