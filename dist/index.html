@@ -81,6 +81,7 @@
           <div id="messages" class="messages" aria-live="polite"></div>
           <div class="composer-wrap">
             <div id="handoff" hidden></div>
+            <div id="dshBar" hidden></div>
             <div id="recipientLine"></div>
             <div class="composer">
               <div id="pictures" hidden></div>
@@ -168,38 +169,6 @@
             placeholder="例如：负责产品策略和需求分析"
         /></label>
         <div id="newModel"></div>
-        <div id="dshFields" hidden>
-          <label
-            >DSH 工作区（绝对路径）<input
-              id="dshWorkspace"
-              autocomplete="off"
-              placeholder="例如 /Users/you/project"
-          /></label>
-          <label
-            >DSH 会话<select id="dshSessionMode">
-              <option value="new">新建会话（推荐）</option>
-              <option value="resume">续聊已有 DSH 会话</option>
-            </select></label
-          >
-          <label id="dshSessionIdLabel" hidden
-            >会话 ID<input
-              id="dshSessionId"
-              list="dshSessionList"
-              autocomplete="off"
-              placeholder="选择或粘贴 DSH 会话 ID"
-            /><datalist id="dshSessionList"></datalist
-          ></label>
-          <label
-            >权限模式<select id="dshPermission">
-              <option value="workspace-write">工作区可读写 · 可执行命令</option>
-              <option value="read-only">只读分析</option>
-            </select></label
-          >
-          <div class="notice">
-            DSH 会以该工作区为当前目录真实执行任务（执行命令、读写文件）。审批策略固定
-            never；同一对话首条消息新建会话后会自动沿用。
-          </div>
-        </div>
         <div id="addError" role="alert"></div>
         <div class="notice" id="agentTip">
           新增后自动选中。选择本地接口时，任务通过本机服务发送给对应智能体。
@@ -208,6 +177,47 @@
       </form>
     </dialog>
     <dialog id="executionDialog"><div class="dialog-heading"><h2>智能体执行模式</h2><button data-close="executionDialog">×</button></div><p>自动选择优先使用已连接的 CLI，其次使用可用的桌面连接器。设置保存在当前浏览器。</p><div id="executionRows"></div><button class="primary" id="saveExecution">保存设置</button></dialog>
+    <dialog id="dshDialog">
+      <div class="dialog-heading">
+        <h2>DSH 工作区与会话（当前对话）</h2>
+        <button data-close="dshDialog">×</button>
+      </div>
+      <p>
+        为当前对话的「<b id="dshDialogAgent"></b>」指定工作区与会话。DSH
+        会以该工作区为当前目录真实执行任务（执行命令、读写文件）；设置只作用于当前对话。
+      </p>
+      <label
+        >工作区（绝对路径）<input
+          id="dshDlgWorkspace"
+          autocomplete="off"
+          placeholder="/Users/you/project"
+      /></label>
+      <label
+        >会话<select id="dshDlgSessionMode">
+          <option value="new">新建会话（推荐）</option>
+          <option value="resume">续聊已有 DSH 会话</option>
+        </select></label
+      >
+      <label id="dshDlgSessionLabel" hidden
+        >会话 ID<input
+          id="dshDlgSessionId"
+          list="dshDlgSessionList"
+          autocomplete="off"
+          placeholder="选择或粘贴 DSH 会话 ID"
+        /><datalist id="dshDlgSessionList"></datalist
+      ></label>
+      <label
+        >权限模式<select id="dshDlgPermission">
+          <option value="workspace-write">工作区可读写 · 可执行命令</option>
+          <option value="read-only">只读分析</option>
+        </select></label
+      >
+      <div class="notice">
+        审批策略固定 never；同一对话后续消息自动沿用会话；续聊时工作区需与会话记录一致。
+      </div>
+      <div id="dshDlgError" role="alert"></div>
+      <button class="primary" id="dshDlgSave">保存设置</button>
+    </dialog>
     <dialog id="transfer">
       <div class="dialog-heading">
         <h2>会员与本机 Agent</h2>

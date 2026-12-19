@@ -142,3 +142,6 @@ header>div{gap:6px}
 .message-audit small{display:block;line-height:1.5}
 .dsh-config-row{border:1px solid #d8e2da;border-radius:8px;padding:10px;margin:2px 0 12px;display:flex;flex-direction:column;gap:6px}
 .dsh-config-row input,.dsh-config-row select{width:100%}
+#dshBar{margin:4px 0 6px}
+#dshBar button{all:unset;box-sizing:border-box;display:block;width:100%;cursor:pointer;padding:6px 10px;background:#f2f7f3;border:1px solid #d5e3d8;border-radius:8px;font-size:12px;line-height:1.5;color:#274d38}
+#dshBar button:hover{border-color:#9db8a8}
