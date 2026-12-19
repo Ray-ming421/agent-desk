@@ -96,6 +96,20 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
       if(process.platform==='linux'&&!traeLoggedIn){ const d=probeDesktop(); const t=services.trae; t.desktopReady=d; t.desktop=d&&!traeLoggedIn; t.available=traeLoggedIn||d; t.reason=traeReason(d); }
       return json(res,200,{service:'agent-desk-bridge',platform:process.platform,available:Object.values(services).some(s=>s.available),version:scrub(version),provider,model:scrub(configuredModel),mode:'conversation',running,agents:services});
     }
+    if (req.method === 'GET' && url.pathname === '/api/fs/dirs') {
+      if (!cookieValid(req)) return json(res,403,{error:'请从本地工作台访问'});
+      const requested = url.searchParams.get('path') || '';
+      if (requested && !isAbsolute(requested)) return json(res,400,{error:'请输入绝对路径'});
+      let dir;
+      try { dir = realpathSync(requested || homedir()); } catch { return json(res,400,{error:'目录不存在'}); }
+      try { if (!statSync(dir).isDirectory()) return json(res,400,{error:'不是目录'}); } catch { return json(res,400,{error:'目录不存在'}); }
+      let entries = [];
+      try { entries = await readdir(dir, { withFileTypes: true }); } catch { return json(res,400,{error:'无法读取目录'}); }
+      const dirs = entries.filter(e => e.isDirectory() && !e.name.startsWith('.')).map(e => ({ name: e.name, path: join(dir, e.name) }));
+      dirs.sort((a, b) => a.name.localeCompare(b.name));
+      const parent = dirname(dir) === dir ? null : dirname(dir);
+      return json(res,200,{path:dir, parent, dirs:dirs.slice(0,300)});
+    }
     if (req.method === 'GET' && url.pathname === '/api/dsh/sessions') {
       if (!cookieValid(req)) return json(res,403,{error:'请从本地工作台访问'});
       const real = dshValidDir(url.searchParams.get('workspace') || '');

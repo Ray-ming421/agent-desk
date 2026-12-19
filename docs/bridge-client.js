@@ -94,35 +94,140 @@ let dshDialogAgentId = null;
 function selectedDshAgent() {
   return agents.find((a) => selected.has(a.id) && a.adapter === "dsh");
 }
+/* ===== 对话工作区（与智能体无关，整个对话共用）===== */
+const WS_RECENT_KEY = "ad-recent-workspaces";
+function recentWorkspaces() {
+  const a = read(WS_RECENT_KEY, []);
+  return Array.isArray(a)
+    ? a.filter((x) => typeof x === "string" && x).slice(0, 8)
+    : [];
+}
+function rememberWorkspace(ws) {
+  const list = [ws, ...recentWorkspaces().filter((x) => x !== ws)].slice(0, 8);
+  write(WS_RECENT_KEY, list);
+}
+let wsBrowserPath = "";
+function renderWorkspaceChip() {
+  const btn = $("#workspaceBtn");
+  if (!btn) return;
+  if (!isLocal) {
+    btn.hidden = true;
+    return;
+  }
+  const ws = chatWorkspace(activeChat());
+  btn.hidden = false;
+  btn.textContent = "⌂ 工作区：" + (ws || "未设置");
+  btn.title = ws
+    ? "当前对话工作区：" + ws + "（点击修改）"
+    : "点击为当前对话选择工作区";
+  btn.onclick = () => openWorkspaceDialog();
+}
+function renderWsRecent() {
+  const box = $("#wsRecent");
+  const list = recentWorkspaces();
+  box.innerHTML = list.length
+    ? "最近使用：" +
+      list
+        .map(
+          (w) =>
+            `<button type="button" data-ws="${esc(w)}">${esc(w)}</button>`,
+        )
+        .join("")
+    : "";
+  box
+    .querySelectorAll("[data-ws]")
+    .forEach((b) => (b.onclick = () => loadWorkspaceDirs(b.dataset.ws)));
+}
+async function loadWorkspaceDirs(path) {
+  const box = $("#wsDirs");
+  const err = $("#wsError");
+  err.textContent = "";
+  try {
+    const r = await fetch(
+      "/api/fs/dirs" + (path ? "?path=" + encodeURIComponent(path) : ""),
+    );
+    const j = await r.json();
+    if (!r.ok) {
+      err.textContent = j.error || "无法读取目录";
+      return;
+    }
+    wsBrowserPath = j.path;
+    $("#wsPath").value = j.path;
+    box.dataset.parent = j.parent || "";
+    $("#wsUp").disabled = !j.parent;
+    box.innerHTML = j.dirs.length
+      ? j.dirs
+          .map(
+            (d) =>
+              `<button type="button" data-dir="${esc(d.path)}">📁 ${esc(d.name)}</button>`,
+          )
+          .join("")
+      : "<small>（没有子目录）</small>";
+    box
+      .querySelectorAll("[data-dir]")
+      .forEach((b) => (b.onclick = () => loadWorkspaceDirs(b.dataset.dir)));
+  } catch {
+    err.textContent = "无法读取目录，请确认本地服务已启动";
+  }
+}
+function openWorkspaceDialog() {
+  const cur = chatWorkspace(activeChat()) || recentWorkspaces()[0] || "";
+  $("#wsError").textContent = "";
+  $("#wsPath").value = cur;
+  renderWsRecent();
+  loadWorkspaceDirs(cur || "");
+  $("#workspaceDialog").showModal();
+}
+$("#wsUp").onclick = () =>
+  loadWorkspaceDirs($("#wsDirs").dataset.parent || "");
+$("#wsHome").onclick = () => loadWorkspaceDirs("");
+$("#wsPath").onkeydown = (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    loadWorkspaceDirs($("#wsPath").value.trim());
+  }
+};
+$("#wsPath").onchange = () => loadWorkspaceDirs($("#wsPath").value.trim());
+$("#wsSave").onclick = () => {
+  const ws = ($("#wsPath").value || "").trim();
+  if (!ws || !/^([/\\]|[A-Za-z]:[\\/])/.test(ws)) {
+    $("#wsError").textContent =
+      "请填写工作区的绝对路径（例如 /Users/you/project）";
+    return;
+  }
+  let c = activeChat();
+  if (!c) {
+    c = { id: uid(), title: "工作区对话", messages: [] };
+    chats.unshift(c);
+    currentId = c.id;
+    persist();
+    renderHistory();
+  }
+  c.workspace = ws;
+  rememberWorkspace(ws);
+  persist();
+  $("#workspaceDialog").close();
+  renderWorkspaceChip();
+  renderDshBar();
+  renderAgents();
+  toast("当前对话工作区：" + ws);
+};
+
+/* ===== DSH 会话与权限条（仅会话/权限；工作区取当前对话）===== */
 function renderDshBar() {
   const bar = $("#dshBar");
   if (!bar) return;
-  if (!isLocal) {
+  const dshAgents = isLocal ? agents.filter((a) => a.adapter === "dsh") : [];
+  if (!dshAgents.length) {
     bar.hidden = true;
     return;
   }
-  const dshAgents = agents.filter((a) => a.adapter === "dsh");
-  if (!dshAgents.length) {
-    const avail = bridge.agents?.dsh?.available;
-    bar.hidden = false;
-    bar.innerHTML = `<button type="button" id="dshBarBtn" title="当前对话的 DSH 工作区"><b>DSH</b> · 对话工作区 ${esc(chatWorkspace(activeChat()) || "未设置")} · ${avail ? "点「＋ 添加智能体 → DeepSeek Harness · DSH」后设置" : "未检测到 dsh 命令（装好 dsh 后添加 DSH 角色即可设置工作区）"} · 设置</button>`;
-    $("#dshBarBtn").onclick = () => {
-      if (!avail)
-        toast(
-          "本机未检测到 dsh 命令：请在 DeepSeek Harness 中启用 dsh（或设置 AGENT_DESK_DSH_BIN）后重启工作台",
-        );
-      prepareAgent();
-    };
-    return;
-  }
-  const agent =
-    dshAgents.find((a) => selected.has(a.id)) || dshAgents[0];
+  const agent = dshAgents.find((a) => selected.has(a.id)) || dshAgents[0];
   const c = activeChat();
-  const ws = chatWorkspace(c);
   const sess = chatDshSession(c, agent) || "新建";
   const pm = chatDshPermission(c) === "read-only" ? "只读" : "工作区可写";
   bar.hidden = false;
-  bar.innerHTML = `<button type="button" id="dshBarBtn" title="点击设置当前对话的 DSH 工作区与会话"><b>${esc(agent.name)}</b> · 对话工作区 ${esc(ws || "未设置（点击设置）")} · 会话 ${esc(sess)} · 权限 ${esc(pm)} · 设置</button>`;
+  bar.innerHTML = `<button type="button" id="dshBarBtn" title="点击设置当前对话的 DSH 会话与权限"><b>${esc(agent.name)}</b> · 会话 ${esc(sess)} · 权限 ${esc(pm)} · DSH 设置</button>`;
   $("#dshBarBtn").onclick = () => openDshConfig(agent);
 }
 function syncDshDlgFields() {
@@ -130,7 +235,7 @@ function syncDshDlgFields() {
   if (lbl) lbl.hidden = $("#dshDlgSessionMode").value !== "resume";
 }
 async function loadDshDlgSessions() {
-  const ws = $("#dshDlgWorkspace").value.trim();
+  const ws = chatWorkspace(activeChat());
   const list = $("#dshDlgSessionList");
   if (!ws) {
     list.innerHTML = "";
@@ -143,7 +248,11 @@ function openDshConfig(agent) {
   dshDialogAgentId = agent?.id || null;
   $("#dshDialogAgent").textContent = agent?.name || "DSH";
   const ws = chatWorkspace(c);
-  $("#dshDlgWorkspace").value = ws;
+  const note = $("#dshDlgWorkspaceNote");
+  if (note)
+    note.textContent = ws
+      ? "当前对话工作区：" + ws
+      : "当前对话尚未设置工作区，请先点击顶部「⌂ 工作区」选择目录。";
   $("#dshDlgPermission").value = chatDshPermission(c);
   const sess = chatDshSession(c, agent);
   $("#dshDlgSessionMode").value = sess ? "resume" : "new";
@@ -155,7 +264,6 @@ function openDshConfig(agent) {
   $("#dshDialog").showModal();
 }
 $("#dshDlgSessionMode").onchange = syncDshDlgFields;
-$("#dshDlgWorkspace").onchange = loadDshDlgSessions;
 $("#dshDlgSave").onclick = () => {
   const agent = agents.find((a) => a.id === dshDialogAgentId);
   if (!agent) return $("#dshDialog").close();
@@ -167,12 +275,6 @@ $("#dshDlgSave").onclick = () => {
     persist();
     renderHistory();
   }
-  const ws = $("#dshDlgWorkspace").value.trim();
-  if (!ws || !/^([/\\]|[A-Za-z]:[\\/])/.test(ws)) {
-    $("#dshDlgError").textContent =
-      "请填写工作区的绝对路径（例如 /Users/you/project）";
-    return;
-  }
   const mode = $("#dshDlgSessionMode").value;
   const sid =
     mode === "resume" ? $("#dshDlgSessionId").value.trim() : "";
@@ -180,19 +282,22 @@ $("#dshDlgSave").onclick = () => {
     $("#dshDlgError").textContent = "续聊已有会话需要填写 DSH 会话 ID";
     return;
   }
-  c.workspace = ws;
-  c.dshPermission = $("#dshDlgPermission").value === "read-only" ? "read-only" : "workspace-write";
+  c.dshPermission =
+    $("#dshDlgPermission").value === "read-only"
+      ? "read-only"
+      : "workspace-write";
   if (c.dshSessions) delete c.dshSessions[agent.id];
   setChatDshSession(c, agent.id, sid || "");
   persist();
   $("#dshDialog").close();
   renderDshBar();
   renderAgents();
-  toast("已保存当前对话的 DSH 工作区与会话设置");
+  toast("已保存当前对话的 DSH 会话与权限");
 };
 const originalRenderMessages = renderMessages;
 renderMessages = function () {
   originalRenderMessages();
+  renderWorkspaceChip();
   renderDshBar();
 };
 
@@ -369,6 +474,7 @@ window.replySource = (m) =>
 const originalRenderAgents = renderAgents;
 renderAgents = function () {
   originalRenderAgents();
+  renderWorkspaceChip();
   renderDshBar();
   if (!multi)
     $("#agents .selected")?.scrollIntoView({
@@ -492,7 +598,7 @@ async function callLocalAgent(r, signal, images) {
     const workspace = chatWorkspace(chat);
     if (!workspace)
       throw Error(
-        "请先为当前对话指定 DSH 工作区：点击输入框上方的 DSH 状态条设置",
+        "请先为当前对话选择工作区：点击顶部的「⌂ 工作区」设置",
       );
     payload.dsh = {
       workspace,
@@ -828,8 +934,8 @@ send = async function (cycle) {
       renderAgents();
     }
     if (!chatWorkspace(dc)) {
-      openDshConfig(dshAgent);
-      toast("请先为「" + dshAgent.name + "」指定当前对话的 DSH 工作区");
+      openWorkspaceDialog();
+      toast("请先为当前对话选择工作区");
       return;
     }
   }

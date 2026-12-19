@@ -76,7 +76,10 @@
             </div>
             <button id="cycle">↻ 起草 → 审核 → 修订</button
             ><button id="editFlow" hidden>配置流程</button
-            ><span id="flowSummary" hidden></span>
+            ><span id="flowSummary" hidden></span
+            ><button id="workspaceBtn" hidden type="button" title="当前对话所在工作区">
+              ⌂ 工作区：未设置
+            </button>
           </div>
           <div id="messages" class="messages" aria-live="polite"></div>
           <div class="composer-wrap">
@@ -177,21 +180,39 @@
       </form>
     </dialog>
     <dialog id="executionDialog"><div class="dialog-heading"><h2>智能体执行模式</h2><button data-close="executionDialog">×</button></div><p>自动选择优先使用已连接的 CLI，其次使用可用的桌面连接器。设置保存在当前浏览器。</p><div id="executionRows"></div><button class="primary" id="saveExecution">保存设置</button></dialog>
-    <dialog id="dshDialog">
+    <dialog id="workspaceDialog">
       <div class="dialog-heading">
-        <h2>DSH 工作区与会话（当前对话）</h2>
-        <button data-close="dshDialog">×</button>
+        <h2>对话工作区</h2>
+        <button data-close="workspaceDialog">×</button>
       </div>
       <p>
-        为当前对话的「<b id="dshDialogAgent"></b>」指定工作区与会话。DSH
-        会以该工作区为当前目录真实执行任务（执行命令、读写文件）；设置只作用于当前对话。
+        当前对话所在的项目目录（绝对路径）。同一对话里的智能体都在这个工作区执行，不同对话可各选各的工作区。
       </p>
       <label
-        >工作区（绝对路径）<input
-          id="dshDlgWorkspace"
+        >工作区路径<input
+          id="wsPath"
           autocomplete="off"
           placeholder="/Users/you/project"
       /></label>
+      <div class="ws-browse">
+        <button type="button" id="wsUp">↑ 上级目录</button>
+        <button type="button" id="wsHome">⌂ 主目录</button>
+      </div>
+      <div id="wsDirs" class="ws-dir-list"></div>
+      <div id="wsRecent" class="ws-recent"></div>
+      <div id="wsError" role="alert"></div>
+      <button class="primary" id="wsSave">设为当前对话工作区</button>
+    </dialog>
+    <dialog id="dshDialog">
+      <div class="dialog-heading">
+        <h2>DSH 会话与权限（当前对话）</h2>
+        <button data-close="dshDialog">×</button>
+      </div>
+      <p>
+        当前对话的「<b id="dshDialogAgent"></b>」的 DSH 会话与执行权限。DSH
+        会在<b>当前对话的工作区</b>执行任务（执行命令、读写文件）。
+      </p>
+      <p id="dshDlgWorkspaceNote" class="notice"></p>
       <label
         >会话<select id="dshDlgSessionMode">
           <option value="new">新建会话（推荐）</option>
@@ -213,8 +234,8 @@
         </select></label
       >
       <div class="notice">
-        工作区与权限对整个对话生效（同一对话里的多个 DSH 角色共用）；会话按 DSH 角色分别记录；审批策略固定
-        never；续聊时工作区需与会话记录一致。
+        权限对整个对话的 DSH 角色生效；会话按 DSH 角色分别记录；审批策略固定
+        never；续聊时工作区需与会话记录一致。工作区请在顶部「⌂ 工作区」修改。
       </div>
       <div id="dshDlgError" role="alert"></div>
       <button class="primary" id="dshDlgSave">保存设置</button>
