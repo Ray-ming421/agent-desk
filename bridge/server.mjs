@@ -84,9 +84,9 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
   const dshAllowedRoots = () => String(process.env.AGENT_DESK_DSH_WORKSPACES || '').split(delimiter).map(s => s.trim()).filter(Boolean).map(p => { try { return realpathSync(p); } catch { return resolve(p); } });
   const dshValidDir = dir => { if (typeof dir !== 'string' || !dir.trim() || !isAbsolute(dir)) return null; try { if (!existsSync(dir) || !statSync(dir).isDirectory()) return null; return realpathSync(dir); } catch { return null; } };
   const server = http.createServer(async (req,res) => {
-    const actualPort = server.address()?.port || port, host = `127.0.0.1:${actualPort}`, origin = `http://${host}`;
+    const actualPort = server.address()?.port || port, host = req.headers.host, origin = `http://${host}`;
     res.setHeader('X-Content-Type-Options','nosniff'); res.setHeader('Referrer-Policy','no-referrer'); res.setHeader('Cross-Origin-Resource-Policy','same-origin');
-    if (req.headers.host !== host) return json(res,403,{error:'不支持的访问地址，请使用 127.0.0.1'});
+    if (![`127.0.0.1:${actualPort}`, `localhost:${actualPort}`].includes(host)) return json(res,403,{error:'不支持的访问地址，请使用 127.0.0.1'});
     const url = new URL(req.url, origin);
     const openingHome = req.method === 'GET' && ['/', '/index.html'].includes(url.pathname)
       && req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document';

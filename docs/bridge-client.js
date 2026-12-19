@@ -3,7 +3,7 @@
    公网模式（GitHub Pages 等）：不访问任何站主接口，使用访问者自己填写并保存在本机浏览器的模型 API。 */
 let bridge = { available: false, platform: "", provider: "", model: "" },
   runController = null;
-const isLocal = location.hostname === "127.0.0.1";
+const isLocal = ["127.0.0.1", "localhost"].includes(location.hostname);
 /* 公网版：每个智能体各自保存一份自己的模型 API 配置（不同模型可用不同 Key） */
 const BYOK_KEY = "ad-byok-agents";
 const byokCapable = (adapter) =>
@@ -67,11 +67,13 @@ function selectedDshAgent() {
 function renderDshBar() {
   const bar = $("#dshBar");
   if (!bar) return;
-  const agent = isLocal ? selectedDshAgent() : null;
-  if (!agent) {
+  const dshAgents = isLocal ? agents.filter((a) => a.adapter === "dsh") : [];
+  if (!dshAgents.length) {
     bar.hidden = true;
     return;
   }
+  const agent =
+    dshAgents.find((a) => selected.has(a.id)) || dshAgents[0];
   const c = activeChat();
   const cfg = chatDshConfig(c, agent);
   const sess = cfg.sessionId ? cfg.sessionId : "新建";
