@@ -910,10 +910,18 @@ send = async function (cycle) {
     $("#keyError").textContent = "请先配置 " + blocked.name;
     return;
   }
-  if (blocked)
+  if (blocked) {
+    const st = targets.find((s) => s.agentId === blocked.id);
+    const idx =
+      st && mode === "flow" ? plan.findIndex((p) => p.id === st.id) + 1 : 0;
+    const reason =
+      serviceFor(blocked)?.reason || blocked.name + " 尚未连接，请检查本地服务";
     return toast(
-      serviceFor(blocked)?.reason || blocked.name + " 尚未连接，请检查本地服务",
+      (idx ? "步骤 " + idx + "：" : "") +
+        reason +
+        (mode === "flow" ? "（可在「配置流程」中改选已连接的智能体）" : ""),
     );
+  }
   if (
     isLocal &&
     $("#liveEnabled").checked &&

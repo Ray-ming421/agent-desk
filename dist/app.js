@@ -237,10 +237,24 @@ function newChat() {
   renderPreview();
   $("#prompt").focus();
 }
+function pickFlowAgent(preferId, excludeIds = []) {
+  const live = (a) =>
+    typeof window.agentLive === "function" ? !!window.agentLive(a) : false;
+  const usable = (a) => a && !excludeIds.includes(a.id);
+  return (
+    agents.find((a) => a.id === preferId && usable(a) && live(a)) ||
+    agents.find((a) => usable(a) && live(a)) ||
+    agents.find((a) => a.id === preferId && usable(a)) ||
+    agents.find((a) => usable(a)) ||
+    agents.find((a) => a.id === preferId) ||
+    agents[0]
+  );
+}
 function baseSteps() {
+  const first = pickFlowAgent("Claude");
   const a = {
     id: uid(),
-    agentId: agents[0].id,
+    agentId: first.id,
     task: "制定一份清晰、可执行的方案",
     deps: [],
   };
@@ -248,8 +262,7 @@ function baseSteps() {
     a,
     {
       id: uid(),
-      agentId: (agents.find((a) => a.id === "Claude") || agents[1] || agents[0])
-        .id,
+      agentId: pickFlowAgent("Codex", [a.agentId]).id,
       task: "审核方案的可行性、遗漏和风险，提出修改建议",
       deps: [a.id],
     },
@@ -285,7 +298,7 @@ function renderFlow() {
   $("#flowSteps").innerHTML = steps
     .map(
       (s, i) =>
-        `<article class="flow-step" data-step="${s.id}"><div class="flow-step-head"><b>步骤 ${i + 1}</b><div><button data-move="-1" ${i === 0 ? "disabled" : ""}>上移</button><button data-move="1" ${i === steps.length - 1 ? "disabled" : ""}>下移</button><button data-delete ${steps.length === 1 ? "disabled" : ""}>删除</button></div></div><div class="flow-fields"><select data-field="agentId" aria-label="步骤 ${i + 1} 执行智能体">${agents.map((a) => `<option value="${esc(a.id)}" ${s.agentId === a.id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select><input data-field="task" aria-label="步骤 ${i + 1} 任务要求" value="${esc(s.task)}" maxlength="1000"></div><div class="flow-deps"><label><input type="checkbox" checked disabled>原始问题与对话上下文</label>${steps
+        `<article class="flow-step" data-step="${s.id}"><div class="flow-step-head"><b>步骤 ${i + 1}</b><div><button data-move="-1" ${i === 0 ? "disabled" : ""}>上移</button><button data-move="1" ${i === steps.length - 1 ? "disabled" : ""}>下移</button><button data-delete ${steps.length === 1 ? "disabled" : ""}>删除</button></div></div><div class="flow-fields"><select data-field="agentId" aria-label="步骤 ${i + 1} 执行智能体">${agents.map((a) => `<option value="${esc(a.id)}" ${s.agentId === a.id ? "selected" : ""}>${esc(a.name)}${window.agentLive && !window.agentLive(a) ? "（未连接）" : ""}</option>`).join("")}</select><input data-field="task" aria-label="步骤 ${i + 1} 任务要求" value="${esc(s.task)}" maxlength="1000"></div><div class="flow-deps"><label><input type="checkbox" checked disabled>原始问题与对话上下文</label>${steps
           .slice(0, i)
           .map(
             (p, j) =>
@@ -463,7 +476,7 @@ $("#doneFlow").onclick = () => {
 $("#addStep").onclick = () => {
   steps.push({
     id: uid(),
-    agentId: agents[0].id,
+    agentId: pickFlowAgent(null, [steps.at(-1)?.agentId]).id,
     task: "审核输入内容并提出建议",
     deps: [steps.at(-1).id],
   });
@@ -512,7 +525,7 @@ document.querySelectorAll("[data-preset]").forEach(
       if (b.dataset.preset === "multi")
         steps.push({
           id: uid(),
-          agentId: (agents.find((a) => a.id === "Trae") || agents[0]).id,
+          agentId: pickFlowAgent("Trae", steps.map((s) => s.agentId)).id,
           task: "从技术与实现成本的角度独立审核",
           deps: [steps[0].id],
         });
@@ -539,7 +552,8 @@ $("#loadTemplate").onchange = (e) => {
   if (e.target.value === "") return;
   steps = structuredClone(templates[Number(e.target.value)].steps);
   steps.forEach((s) => {
-    if (!agents.some((a) => a.id === s.agentId)) s.agentId = agents[0].id;
+    if (!agents.some((a) => a.id === s.agentId))
+      s.agentId = pickFlowAgent(null).id;
   });
   renderFlow();
 };
