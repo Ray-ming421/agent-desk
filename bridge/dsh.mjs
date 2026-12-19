@@ -12,7 +12,7 @@ export function dshEnvironment(env = process.env) {
   );
 }
 export function runTrae(options) {
-  return runTextAgent({...options,label:'TRAE',args:['-a','never','exec','--sandbox','read-only','--skip-git-repo-check','--ephemeral','-']})
+  return runTextAgent({...options,label:'TRAE',args:['-a','never','exec','--sandbox',options.allowExec?'workspace-write':'read-only','--skip-git-repo-check','--ephemeral','-']})
 }
 
 // DSH headless 参数：默认 --json 事件流（首行 session 事件带 sessionId，tool_call/tool_result 供审计，final 带回复）

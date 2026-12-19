@@ -27,8 +27,11 @@ function byokFor(a) {
 function chatWorkspace(chat) {
   return String(chat?.workspace || "").trim();
 }
+function chatExecMode(chat) {
+  return chat?.execMode === "workspace-write" ? "workspace-write" : "read-only";
+}
 function chatDshPermission(chat) {
-  return chat?.dshPermission === "read-only" ? "read-only" : "workspace-write";
+  return chatExecMode(chat);
 }
 function chatDshSession(chat, agent) {
   return (
@@ -59,10 +62,16 @@ function setChatDshSession(chat, agentId, sessionId) {
         changed = true;
       }
     }
-    if (!c.dshPermission) {
-      const pm = entries.map((v) => v.permissionMode).find((v) => v === "read-only" || v === "workspace-write");
-      if (pm) {
-        c.dshPermission = pm;
+    if (!c.execMode) {
+      const pm =
+        c.dshPermission ||
+        entries.map((v) => v.permissionMode).find((v) => v === "read-only" || v === "workspace-write");
+      if (pm === "workspace-write") {
+        c.execMode = "workspace-write";
+        changed = true;
+      }
+      if (c.dshPermission) {
+        delete c.dshPermission;
         changed = true;
       }
     }
@@ -134,11 +143,15 @@ function renderWorkspaceChip() {
     btn.hidden = true;
     return;
   }
-  const ws = chatWorkspace(activeChat());
+  const chat = activeChat();
+  const ws = chatWorkspace(chat);
   btn.hidden = false;
-  btn.textContent = "⌂ 工作区：" + (ws || "未设置");
+  btn.textContent =
+    "⌂ 工作区：" +
+    (ws || "未设置") +
+    (ws && chatExecMode(chat) === "workspace-write" ? " · 可执行" : "");
   btn.title = ws
-    ? "当前对话工作区：" + ws + "（点击修改）"
+    ? "当前对话工作区：" + ws + "（点击修改工作区或执行权限）"
     : "点击为当前对话选择工作区";
   btn.onclick = () => openWorkspaceDialog();
 }
@@ -191,9 +204,12 @@ async function loadWorkspaceDirs(path) {
   }
 }
 function openWorkspaceDialog() {
-  const cur = chatWorkspace(activeChat()) || recentWorkspaces()[0] || "";
+  const chat = activeChat();
+  const cur = chatWorkspace(chat) || recentWorkspaces()[0] || "";
   $("#wsError").textContent = "";
   $("#wsPath").value = cur;
+  const allow = $("#wsAllowExec");
+  if (allow) allow.checked = chatExecMode(chat) === "workspace-write";
   renderWsRecent();
   loadWorkspaceDirs(cur || "");
   $("#workspaceDialog").showModal();
@@ -224,6 +240,8 @@ $("#wsSave").onclick = () => {
     renderHistory();
   }
   c.workspace = ws;
+  c.execMode = $("#wsAllowExec")?.checked ? "workspace-write" : "read-only";
+  if (c.dshPermission) delete c.dshPermission;
   rememberWorkspace(ws);
   persist();
   $("#workspaceDialog").close();
@@ -302,10 +320,11 @@ $("#dshDlgSave").onclick = () => {
     $("#dshDlgError").textContent = "续聊已有会话需要填写 DSH 会话 ID";
     return;
   }
-  c.dshPermission =
+  c.execMode =
     $("#dshDlgPermission").value === "read-only"
       ? "read-only"
       : "workspace-write";
+  if (c.dshPermission) delete c.dshPermission;
   if (c.dshSessions) delete c.dshSessions[agent.id];
   setChatDshSession(c, agent.id, sid || "");
   persist();
@@ -641,6 +660,7 @@ async function callLocalAgent(r, signal, images) {
   const chat = activeChat();
   const dialogWorkspace = chatWorkspace(chat);
   if (dialogWorkspace) payload.workspace = dialogWorkspace;
+  payload.execMode = chatExecMode(chat);
   if (agent?.adapter === "dsh") {
     if (!dialogWorkspace)
       throw Error(
@@ -649,7 +669,7 @@ async function callLocalAgent(r, signal, images) {
     payload.dsh = {
       workspace: dialogWorkspace,
       sessionId: chatDshSession(chat, agent) || undefined,
-      permissionMode: chatDshPermission(chat),
+      permissionMode: chatExecMode(chat),
       approvalPolicy: "never",
     };
     payload.meta = {

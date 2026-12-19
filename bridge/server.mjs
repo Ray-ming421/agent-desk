@@ -193,6 +193,9 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
         const addDirs = Array.isArray(opts.addDirs) ? opts.addDirs.map(dshValidDir).filter(Boolean) : [];
         dshConfig = { workspace, sessionId: rawSession || undefined, permissionMode, approvalPolicy, addDirs };
       }
+      if (data.execMode !== undefined && !['read-only','workspace-write'].includes(data.execMode)) return json(res,400,{error:'无效的执行权限'});
+      const execMode = data.execMode === 'workspace-write' ? 'workspace-write' : 'read-only';
+      if (execMode === 'workspace-write' && !(dshConfig?.workspace || generalWorkspace)) return json(res,400,{error:'开启执行需要先为当前对话选择工作区'});
       const meta = data.meta && typeof data.meta === 'object' ? data.meta : {};
       const controller = new AbortController(); controllers.add(controller); running++;
       res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store','X-Accel-Buffering':'no'});
@@ -210,6 +213,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
         const workdir = dshConfig ? dshConfig.workspace : (generalWorkspace || null);
         const invokeArgs={prompt:data.prompt,cwd:workdir||runtime,command:key==='trae'?traePath:key==='dsh'?dshCommand:key==='workbuddy'?process.execPath:key==='codex'?codexCommand:command,script:workbuddyScript,signal:controller.signal,timeoutMs,onEvent:e=>send({...e,...(e.text!==undefined?{text:scrub(e.text)}:{})})};
         if(dshConfig) Object.assign(invokeArgs,{sessionId:dshConfig.sessionId,permissionMode:dshConfig.permissionMode,approvalPolicy:dshConfig.approvalPolicy,addDirs:dshConfig.addDirs});
+        if(execMode==='workspace-write') invokeArgs.allowExec = true;
         const result=await invoke(invokeArgs);
         const audit = dshConfig ? {
           workspace: dshConfig.workspace,
