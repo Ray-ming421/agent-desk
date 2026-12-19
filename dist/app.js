@@ -143,7 +143,7 @@ function renderAgents() {
   $("#agents").innerHTML = agents
     .map(
       (a) =>
-        `<button class="agent-chip ${selected.has(a.id) ? "selected" : ""}" data-agent="${esc(a.id)}" aria-pressed="${selected.has(a.id)}" ${busy ? "disabled" : ""} title="${esc(a.role)} · ${window.agentLive?.(a) ? "已连接" : "未连接 / 演示"}"><span class="tick">✓</span>${icon(a)}<span>${esc(a.name)}<small class="chip-source">${esc(window.agentState?.(a) || "演示")}</small></span></button>`,
+        `<button class="agent-chip ${selected.has(a.id) ? "selected" : ""}" data-agent="${esc(a.id)}" aria-pressed="${selected.has(a.id)}" ${busy ? "disabled" : ""} title="${esc(a.role + (window.agentLive?.(a) ? " · 已连接" : " · 未连接/演示" + (window.isLocalMode?.() ? "：" + (window.serviceFor?.(a)?.reason || "请检查本地服务") : "")))}"><span class="tick">✓</span>${icon(a)}<span>${esc(a.name)}<small class="chip-source">${esc(window.agentState?.(a) || "演示")}</small></span></button>`,
     )
     .join("");
   $("#selectedCount").textContent = `${selected.size} / ${agents.length} 已选`;

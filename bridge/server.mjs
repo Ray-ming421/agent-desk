@@ -1,8 +1,8 @@
-import { desktopReady,runDesktop } from './desktop.mjs';
+import { desktopReady,probeDesktopDetail,runDesktop } from './desktop.mjs';
 import { runDsh, runTrae, dshEnvironment } from './dsh.mjs';
 import http from 'node:http';
 import { readFile, mkdir, appendFile, readdir, stat as fsStat, writeFile } from 'node:fs/promises';
-import { existsSync, statSync, realpathSync } from 'node:fs';
+import { existsSync, statSync, realpathSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve, dirname, extname, isAbsolute, join, delimiter, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -38,7 +38,22 @@ export function dshProjectKey(cwd) {
   const slug = readable.replace(/^-+/, '') || 'root';
   return `--${slug.slice(0, 251)}--`;
 }
-export async function createBridge({ port = 4318, command = process.env.AGENT_DESK_CLAUDE_BIN || localBin('claude') || 'claude', runner = runClaude, runtime = resolve(root, '.local/runtime'), timeoutMs = 180000, probeDesktop=desktopReady, dshRunner=runDsh,dshCommand=process.env.AGENT_DESK_DSH_BIN||[resolve(homedir(),".local/bin/dsh"),"/opt/homebrew/bin/dsh","/usr/local/bin/dsh"].find(x=>existsSync(x))||"dsh",codexRunner = runCodex, codexCommand = process.env.AGENT_DESK_CODEX_BIN || (existsSync('/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex') ? '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex' : localBin('codex') || 'codex'), workbuddyRunner = runWorkBuddy, workbuddyScript = process.env.AGENT_DESK_WORKBUDDY_SCRIPT || '/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy' } = {}) {
+export function findWorkbuddyScript(source = process.env) {
+  if (source.AGENT_DESK_WORKBUDDY_SCRIPT) return source.AGENT_DESK_WORKBUDDY_SCRIPT;
+  const rel = 'Contents/Resources/app.asar.unpacked/cli/bin/codebuddy';
+  const cands = [];
+  if (process.platform === 'darwin') {
+    for (const base of ['/Applications', resolve(homedir(), 'Applications')]) {
+      try { for (const d of readdirSync(base)) if (/workbuddy/i.test(d)) cands.push(resolve(base, d, rel)); } catch {}
+    }
+    cands.push('/Applications/WorkBuddy.app/' + rel);
+  }
+  const pb = localBin('codebuddy');
+  if (pb) cands.push(pb);
+  return cands.find((p) => existsSync(p)) || cands[0] || '/Applications/WorkBuddy.app/' + rel;
+}
+export async function createBridge({ port = 4318, command = process.env.AGENT_DESK_CLAUDE_BIN || localBin('claude') || 'claude', runner = runClaude, runtime = resolve(root, '.local/runtime'), timeoutMs = 180000, probeDesktop=desktopReady, dshRunner=runDsh,dshCommand=process.env.AGENT_DESK_DSH_BIN||[resolve(homedir(),".local/bin/dsh"),"/opt/homebrew/bin/dsh","/usr/local/bin/dsh"].find(x=>existsSync(x))||"dsh",codexRunner = runCodex, codexCommand = process.env.AGENT_DESK_CODEX_BIN || (existsSync('/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex') ? '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex' : localBin('codex') || 'codex'), workbuddyRunner = runWorkBuddy, workbuddyScript = findWorkbuddyScript() } = {}) {
+  const isDefaultProbe = probeDesktop === desktopReady;
   await mkdir(runtime, { recursive: true, mode: 0o700 });
   const token = randomBytes(32).toString('hex');
   const secrets = Object.entries(process.env).filter(([k,v]) => /TOKEN|SECRET|API_KEY/.test(k) && v?.length > 8).map(([,v])=>v);
@@ -55,7 +70,8 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
   let codexVersion='',codexInstalled=false,codexLoggedIn=false;
   try{codexVersion=execFileSync(codexCommand,['--version'],{encoding:'utf8',env:codexEnvironment(),timeout:5000,stdio:['ignore','pipe','ignore']}).trim();codexInstalled=true;const login=spawnSync(codexCommand,['login','status'],{env:codexEnvironment(),timeout:5000,stdio:'ignore'});codexLoggedIn=login.status===0;}catch{}
   const traeDesktop=probeDesktop();
-  const traeReason = desktop => traeLoggedIn ? '' : desktop ? '请完成 TRAE CLI 登录，或用桌面转交' : process.platform==='linux' ? '未检测到可调试的 TRAE：请用 启动工作台.sh 带调试端口启动 TRAE（--remote-debugging-port=9222），或完成 TRAE CLI 登录' : '未检测到 TRAE CLI：请运行 sh -c "$(curl -fsSL https://trae.cn/trae-cli/install_v2.sh)" 安装并登录，或用桌面转交';
+  const traeReason = (desktop, detail = '') => traeLoggedIn ? '' : desktop ? '请完成 TRAE CLI 登录，或用桌面转交' : process.platform==='linux' ? '未检测到可调试的 TRAE：请用 启动工作台.sh 带调试端口启动 TRAE（--remote-debugging-port=9222），或完成 TRAE CLI 登录' : process.platform==='win32' ? 'TRAE 桌面未就绪' + (detail ? '：' + detail : '') + '（需打开 TRAE 并显示聊天面板）' : 'TRAE 桌面未就绪' + (detail ? '：' + detail : '') + '（需打开 TRAE 聊天面板、且运行工作台的终端已获「辅助功能」权限）；也可安装登录 TRAE CLI';
+  let lastTraeProbe = 0;
   let dshAvailable=false;
   try{
     const help=execFileSync(dshCommand,['--help'],{env:dshEnvironment(),timeout:4000,encoding:'utf8',stdio:['ignore','pipe','ignore']})
@@ -66,7 +82,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
     'codex':{available:codexInstalled&&codexLoggedIn,installed:codexInstalled,version:scrub(codexVersion),provider:'OpenAI · Codex',model:'Codex默认模型',label:'Codex',endpoint:'/api/codex',reason:!codexInstalled?'未找到 Codex CLI':!codexLoggedIn?'Codex 尚未登录或登录已失效，请在终端完成 codex login':''},
     'chatgpt':{available:false,installed:false,provider:'ChatGPT',model:'',label:'ChatGPT',endpoint:'/api/chatgpt',reason:'ChatGPT 独立服务尚未接入；当前可使用已登录的 Codex'},
     'claude-code':{available,installed:available,version:scrub(version),provider,model:scrub(configuredModel),label:'Claude Code',endpoint:'/api/claude',reason:available?'':'未找到 Claude Code'},
-    'workbuddy':{available:wbInstalled,installed:wbInstalled,version:scrub(wbVersion),provider:'WorkBuddy',model:'沿用本机默认模型',label:'WorkBuddy',endpoint:'/api/workbuddy',reason:wbInstalled?'':'未找到 WorkBuddy 内置 CLI'},
+    'workbuddy':{available:wbInstalled,installed:wbInstalled,version:scrub(wbVersion),provider:'WorkBuddy',model:'沿用本机默认模型',label:'WorkBuddy',endpoint:'/api/workbuddy',reason:wbInstalled?'':'未找到 WorkBuddy 内置 CLI（需 macOS 版 WorkBuddy；其他系统或自定义安装位置请设 AGENT_DESK_WORKBUDDY_SCRIPT 指向 codebuddy 可执行文件）'},
     'trae':{desktop:traeDesktop&&!traeLoggedIn,desktopReady:traeDesktop,cliReady:traeLoggedIn,available:traeLoggedIn||traeDesktop,installed:!traeStatus.error,provider:'Trae',model:'',label:'Trae',endpoint:'/api/trae',reason:traeReason(traeDesktop)}
   };
   let running = 0;
@@ -92,8 +108,19 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
       && req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document';
     if (!openingHome && ((req.headers.origin && req.headers.origin !== origin) || (req.headers['sec-fetch-site'] && !['same-origin','none'].includes(req.headers['sec-fetch-site'])))) return json(res,403,{error:'仅接受本地工作台同源请求'});
     if (req.method === 'GET' && url.pathname === '/api/status') {
-      // Linux 下 TRAE 可能在服务启动后才带调试端口启动，查询状态时实时探测一次
-      if(process.platform==='linux'&&!traeLoggedIn){ const d=probeDesktop(); const t=services.trae; t.desktopReady=d; t.desktop=d&&!traeLoggedIn; t.available=traeLoggedIn||d; t.reason=traeReason(d); }
+      // TRAE 可能在服务启动后才打开/授予权限，查询状态时实时重探；WorkBuddy 若后装或改路径也重新查找
+      if(!traeLoggedIn && (process.platform==='linux' || Date.now()-lastTraeProbe > 10000)){
+        lastTraeProbe = Date.now();
+        let d = false, detail = '';
+        try { if(isDefaultProbe){ const pr=probeDesktopDetail(); d=!!pr.ok; detail=pr.reason||''; } else d=!!probeDesktop(); } catch { d=false; }
+        const t=services.trae; t.desktopReady=d; t.desktop=d&&!traeLoggedIn; t.available=traeLoggedIn||d; t.reason=traeReason(d, detail);
+      }
+      if(!wbInstalled){
+        const cand=findWorkbuddyScript();
+        if(cand && existsSync(cand)){
+          try{ const wv=execFileSync(process.execPath,[cand,'--version'],{encoding:'utf8',env:workBuddyEnvironment(),timeout:4000,stdio:['ignore','pipe','ignore']}).trim(); workbuddyScript=cand; wbInstalled=true; const w=services.workbuddy; w.available=true; w.installed=true; w.version=scrub(wv); w.reason=''; }catch{}
+        }
+      }
       return json(res,200,{service:'agent-desk-bridge',platform:process.platform,available:Object.values(services).some(s=>s.available),version:scrub(version),provider,model:scrub(configuredModel),mode:'conversation',running,agents:services});
     }
     if (req.method === 'GET' && url.pathname === '/api/fs/dirs') {

@@ -497,6 +497,8 @@ function serviceFor(a) {
   };
 }
 
+window.serviceFor = serviceFor;
+window.isLocalMode = () => isLocal;
 window.agentLive = (a) =>
   !!serviceFor(a)?.available && (isLocal ? $("#liveEnabled").checked : true);
 window.agentState = (a) =>
