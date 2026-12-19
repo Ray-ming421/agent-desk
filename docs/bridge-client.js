@@ -97,9 +97,22 @@ function selectedDshAgent() {
 function renderDshBar() {
   const bar = $("#dshBar");
   if (!bar) return;
-  const dshAgents = isLocal ? agents.filter((a) => a.adapter === "dsh") : [];
-  if (!dshAgents.length) {
+  if (!isLocal) {
     bar.hidden = true;
+    return;
+  }
+  const dshAgents = agents.filter((a) => a.adapter === "dsh");
+  if (!dshAgents.length) {
+    const avail = bridge.agents?.dsh?.available;
+    bar.hidden = false;
+    bar.innerHTML = `<button type="button" id="dshBarBtn" title="当前对话的 DSH 工作区"><b>DSH</b> · 对话工作区 ${esc(chatWorkspace(activeChat()) || "未设置")} · ${avail ? "点「＋ 添加智能体 → DeepSeek Harness · DSH」后设置" : "未检测到 dsh 命令（装好 dsh 后添加 DSH 角色即可设置工作区）"} · 设置</button>`;
+    $("#dshBarBtn").onclick = () => {
+      if (!avail)
+        toast(
+          "本机未检测到 dsh 命令：请在 DeepSeek Harness 中启用 dsh（或设置 AGENT_DESK_DSH_BIN）后重启工作台",
+        );
+      prepareAgent();
+    };
     return;
   }
   const agent =
@@ -1333,11 +1346,9 @@ $("#harness").onclick = () => {
 };
 function configureNew(a) {
   if (isLocal) {
-    if (a.adapter === "dsh" && !bridge.agents?.dsh?.available) {
-      $("#addError").textContent =
-        "未检测到 DSH。请在 DeepSeek Harness 中启用 dsh 命令并重启本地工作台。";
-      return false;
-    }
+    // 允许先添加 DSH 角色并配置当前对话的工作区；实际调用时若未检测到 dsh 会提示安装
+    if (a.adapter === "dsh" && !bridge.agents?.dsh?.available)
+      toast("未检测到 dsh 命令：请先在 DeepSeek Harness 中启用 dsh 并重启工作台，之后才能对话");
     return true;
   }
   const [i, m] = $("#newChoice").value.split("/");
