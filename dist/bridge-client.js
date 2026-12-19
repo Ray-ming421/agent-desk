@@ -23,22 +23,52 @@ function byokFor(a) {
   const c = byokMap()[a.id];
   return c && c.baseUrl && c.apiKey ? c : null;
 }
-/* 本机 DSH 配置：挂在当前对话上（每个对话独立，按 DSH 角色存工作区/会话/权限） */
-function chatDshConfig(chat, agent) {
-  return (chat?.dsh && agent && chat.dsh[agent.id]) || {};
+/* 本机 DSH 配置挂在对话上：工作区/权限对整个对话生效（同对话多个 DSH 角色共用），会话按 DSH 角色分别记录 */
+function chatWorkspace(chat) {
+  return String(chat?.workspace || "").trim();
 }
-function setChatDshConfig(chat, agentId, patch) {
+function chatDshPermission(chat) {
+  return chat?.dshPermission === "read-only" ? "read-only" : "workspace-write";
+}
+function chatDshSession(chat, agent) {
+  return (
+    (chat?.dsh && agent && chat.dsh[agent.id]?.sessionId) ||
+    chat?.dshSessions?.[agent?.id] ||
+    ""
+  );
+}
+function setChatDshSession(chat, agentId, sessionId) {
   if (!chat || !agentId) return;
   chat.dsh = chat.dsh || {};
-  const next = {
-    ...(chat.dsh[agentId] || {}),
-    ...patch,
-    approvalPolicy: "never",
-  };
-  if (!next.sessionId) delete next.sessionId;
+  const next = { ...(chat.dsh[agentId] || {}) };
+  if (sessionId) next.sessionId = sessionId;
+  else delete next.sessionId;
   chat.dsh[agentId] = next;
   persist();
 }
+// 兼容旧版：把对话里各 DSH 角色存的 workspace/permissionMode 迁移为对话级
+(() => {
+  let changed = false;
+  for (const c of chats) {
+    if (!c || typeof c !== "object" || !c.dsh || typeof c.dsh !== "object") continue;
+    const entries = Object.values(c.dsh).filter((v) => v && typeof v === "object");
+    if (!c.workspace) {
+      const ws = entries.map((v) => v.workspace).find((v) => typeof v === "string" && v.trim());
+      if (ws) {
+        c.workspace = ws.trim();
+        changed = true;
+      }
+    }
+    if (!c.dshPermission) {
+      const pm = entries.map((v) => v.permissionMode).find((v) => v === "read-only" || v === "workspace-write");
+      if (pm) {
+        c.dshPermission = pm;
+        changed = true;
+      }
+    }
+  }
+  if (changed) persist();
+})();
 async function fetchDshSessions(workspace) {
   try {
     const r = await fetch(
@@ -75,11 +105,11 @@ function renderDshBar() {
   const agent =
     dshAgents.find((a) => selected.has(a.id)) || dshAgents[0];
   const c = activeChat();
-  const cfg = chatDshConfig(c, agent);
-  const sess = cfg.sessionId ? cfg.sessionId : "新建";
-  const pm = cfg.permissionMode === "read-only" ? "只读" : "工作区可写";
+  const ws = chatWorkspace(c);
+  const sess = chatDshSession(c, agent) || "新建";
+  const pm = chatDshPermission(c) === "read-only" ? "只读" : "工作区可写";
   bar.hidden = false;
-  bar.innerHTML = `<button type="button" id="dshBarBtn" title="点击设置当前对话的 DSH 工作区与会话"><b>${esc(agent.name)}</b> · 工作区 ${esc(cfg.workspace || "未设置（点击设置）")} · 会话 ${esc(sess)} · 权限 ${esc(pm)} · 设置</button>`;
+  bar.innerHTML = `<button type="button" id="dshBarBtn" title="点击设置当前对话的 DSH 工作区与会话"><b>${esc(agent.name)}</b> · 对话工作区 ${esc(ws || "未设置（点击设置）")} · 会话 ${esc(sess)} · 权限 ${esc(pm)} · 设置</button>`;
   $("#dshBarBtn").onclick = () => openDshConfig(agent);
 }
 function syncDshDlgFields() {
@@ -97,18 +127,18 @@ async function loadDshDlgSessions() {
 }
 function openDshConfig(agent) {
   const c = activeChat();
-  const cfg = chatDshConfig(c, agent);
   dshDialogAgentId = agent?.id || null;
   $("#dshDialogAgent").textContent = agent?.name || "DSH";
-  $("#dshDlgWorkspace").value = cfg.workspace || "";
-  $("#dshDlgPermission").value = cfg.permissionMode || "workspace-write";
-  const sess = cfg.sessionId || c?.dshSessions?.[agent?.id] || "";
+  const ws = chatWorkspace(c);
+  $("#dshDlgWorkspace").value = ws;
+  $("#dshDlgPermission").value = chatDshPermission(c);
+  const sess = chatDshSession(c, agent);
   $("#dshDlgSessionMode").value = sess ? "resume" : "new";
   $("#dshDlgSessionId").value = sess;
   $("#dshDlgError").textContent = "";
   $("#dshDlgSessionList").innerHTML = "";
   syncDshDlgFields();
-  if ((cfg.workspace || "").trim()) loadDshDlgSessions();
+  if (ws) loadDshDlgSessions();
   $("#dshDialog").showModal();
 }
 $("#dshDlgSessionMode").onchange = syncDshDlgFields;
@@ -137,12 +167,10 @@ $("#dshDlgSave").onclick = () => {
     $("#dshDlgError").textContent = "续聊已有会话需要填写 DSH 会话 ID";
     return;
   }
-  setChatDshConfig(c, agent.id, {
-    workspace: ws,
-    permissionMode: $("#dshDlgPermission").value,
-    sessionId: sid || undefined,
-  });
+  c.workspace = ws;
+  c.dshPermission = $("#dshDlgPermission").value === "read-only" ? "read-only" : "workspace-write";
   if (c.dshSessions) delete c.dshSessions[agent.id];
+  setChatDshSession(c, agent.id, sid || "");
   persist();
   $("#dshDialog").close();
   renderDshBar();
@@ -448,19 +476,15 @@ async function callLocalAgent(r, signal, images) {
   const payload = { prompt: r.input, executionMode: modeFor(agent) };
   if (agent?.adapter === "dsh") {
     const chat = activeChat();
-    const cfg = chatDshConfig(chat, agent);
-    const workspace = String(cfg.workspace || "").trim();
+    const workspace = chatWorkspace(chat);
     if (!workspace)
       throw Error(
-        "请先为「" +
-          agent.name +
-          "」指定当前对话的 DSH 工作区：点击输入框上方的 DSH 状态条设置",
+        "请先为当前对话指定 DSH 工作区：点击输入框上方的 DSH 状态条设置",
       );
     payload.dsh = {
       workspace,
-      sessionId:
-        cfg.sessionId || chat?.dshSessions?.[agent.id] || undefined,
-      permissionMode: cfg.permissionMode || "workspace-write",
+      sessionId: chatDshSession(chat, agent) || undefined,
+      permissionMode: chatDshPermission(chat),
       approvalPolicy: "never",
     };
     payload.meta = {
@@ -497,7 +521,7 @@ async function callLocalAgent(r, signal, images) {
       const ag = agentFor(r);
       if (ag?.adapter === "dsh") {
         const c = activeChat();
-        if (c) setChatDshConfig(c, ag.id, { sessionId: e.sessionId });
+        if (c) setChatDshSession(c, ag.id, e.sessionId);
       }
     }
     if (e.type === "tool") {
@@ -517,7 +541,7 @@ async function callLocalAgent(r, signal, images) {
         const ag = agentFor(r);
         if (ag?.adapter === "dsh") {
           const c = activeChat();
-          if (c) setChatDshConfig(c, ag.id, { sessionId: e.sessionId });
+          if (c) setChatDshSession(c, ag.id, e.sessionId);
         }
       }
       if (e.audit) r.audit = e.audit;
@@ -790,7 +814,7 @@ send = async function (cycle) {
       renderHistory();
       renderAgents();
     }
-    if (!String(chatDshConfig(dc, dshAgent).workspace || "").trim()) {
+    if (!chatWorkspace(dc)) {
       openDshConfig(dshAgent);
       toast("请先为「" + dshAgent.name + "」指定当前对话的 DSH 工作区");
       return;
