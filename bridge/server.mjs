@@ -1,10 +1,10 @@
 import { desktopReady,runDesktop } from './desktop.mjs';
 import { runDsh, runTrae, dshEnvironment } from './dsh.mjs';
 import http from 'node:http';
-import { readFile, mkdir } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { readFile, mkdir, appendFile, readdir, stat as fsStat } from 'node:fs/promises';
+import { existsSync, statSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { resolve, dirname, extname } from 'node:path';
+import { resolve, dirname, extname, isAbsolute, join, delimiter, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -14,6 +14,30 @@ import { runWorkBuddy, workBuddyEnvironment } from './workbuddy.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // 依次查找 ~/.local/bin、/usr/local/bin、/opt/homebrew/bin（兼容 macOS 与 Linux）
 const localBin = name => [resolve(homedir(), '.local/bin', name), `/usr/local/bin/${name}`, `/opt/homebrew/bin/${name}`].find(p => existsSync(p));
+// ---- DSH 会话库路径规则（复刻 dsh-session-persistence-jsonl 的 projectKey / encodeSegment）----
+const dshHome = () => (process.env.DSH_HOME ? resolve(process.env.DSH_HOME) : join(homedir(), '.dsh'));
+function dshEncodeSegment(raw) {
+  if (raw === '.') return '~002E';
+  if (raw === '..') return '~002E~002E';
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i), ch = String.fromCharCode(code);
+    out += ch !== '~' && /^[A-Za-z0-9._-]$/.test(ch) ? ch : '~' + code.toString(16).toUpperCase().padStart(4, '0');
+  }
+  return out;
+}
+const dshDecodeSegment = s => s.replace(/~([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+export function dshProjectKey(cwd) {
+  let readable = '', sepRun = false;
+  for (let i = 0; i < cwd.length; i++) {
+    const code = cwd.charCodeAt(i), ch = String.fromCharCode(code);
+    if (ch === '/' || ch === '\\' || ch === ':') { if (!sepRun) readable += '-'; sepRun = true; }
+    else if (ch !== '~' && /^[A-Za-z0-9._-]$/.test(ch)) { readable += ch; sepRun = false; }
+    else { readable += '~' + code.toString(16).toUpperCase().padStart(4, '0'); sepRun = false; }
+  }
+  const slug = readable.replace(/^-+/, '') || 'root';
+  return `--${slug.slice(0, 251)}--`;
+}
 export async function createBridge({ port = 4318, command = process.env.AGENT_DESK_CLAUDE_BIN || localBin('claude') || 'claude', runner = runClaude, runtime = resolve(root, '.local/runtime'), timeoutMs = 180000, probeDesktop=desktopReady, dshRunner=runDsh,dshCommand=process.env.AGENT_DESK_DSH_BIN||[resolve(homedir(),".local/bin/dsh"),"/opt/homebrew/bin/dsh","/usr/local/bin/dsh"].find(x=>existsSync(x))||"dsh",codexRunner = runCodex, codexCommand = process.env.AGENT_DESK_CODEX_BIN || (existsSync('/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex') ? '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex' : localBin('codex') || 'codex'), workbuddyRunner = runWorkBuddy, workbuddyScript = process.env.AGENT_DESK_WORKBUDDY_SCRIPT || '/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy' } = {}) {
   await mkdir(runtime, { recursive: true, mode: 0o700 });
   const token = randomBytes(32).toString('hex');
@@ -49,6 +73,16 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
   const controllers = new Set();
   const json = (res, code, data) => { res.writeHead(code, { 'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store' }); res.end(JSON.stringify(data)); };
   const cookieValid = req => { const supplied = req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith('ad_bridge='))?.slice(10) || ''; const a=Buffer.from(supplied),b=Buffer.from(token); return a.length === b.length && timingSafeEqual(a,b); };
+  const auditDir = resolve(root, '.local/audit');
+  async function appendDshAudit(record) {
+    try {
+      await mkdir(auditDir, { recursive: true, mode: 0o700 });
+      const day = new Date().toISOString().slice(0, 10);
+      await appendFile(resolve(auditDir, `dsh-${day}.jsonl`), scrub(JSON.stringify(record)) + '\n', 'utf8');
+    } catch {}
+  }
+  const dshAllowedRoots = () => String(process.env.AGENT_DESK_DSH_WORKSPACES || '').split(delimiter).map(s => s.trim()).filter(Boolean).map(p => { try { return realpathSync(p); } catch { return resolve(p); } });
+  const dshValidDir = dir => { if (typeof dir !== 'string' || !dir.trim() || !isAbsolute(dir)) return null; try { if (!existsSync(dir) || !statSync(dir).isDirectory()) return null; return realpathSync(dir); } catch { return null; } };
   const server = http.createServer(async (req,res) => {
     const actualPort = server.address()?.port || port, host = `127.0.0.1:${actualPort}`, origin = `http://${host}`;
     res.setHeader('X-Content-Type-Options','nosniff'); res.setHeader('Referrer-Policy','no-referrer'); res.setHeader('Cross-Origin-Resource-Policy','same-origin');
@@ -61,6 +95,24 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
       // Linux 下 TRAE 可能在服务启动后才带调试端口启动，查询状态时实时探测一次
       if(process.platform==='linux'&&!traeLoggedIn){ const d=probeDesktop(); const t=services.trae; t.desktopReady=d; t.desktop=d&&!traeLoggedIn; t.available=traeLoggedIn||d; t.reason=traeReason(d); }
       return json(res,200,{service:'agent-desk-bridge',platform:process.platform,available:Object.values(services).some(s=>s.available),version:scrub(version),provider,model:scrub(configuredModel),mode:'conversation',running,agents:services});
+    }
+    if (req.method === 'GET' && url.pathname === '/api/dsh/sessions') {
+      if (!cookieValid(req)) return json(res,403,{error:'请从本地工作台访问'});
+      const real = dshValidDir(url.searchParams.get('workspace') || '');
+      if (!real) return json(res,400,{error:'请输入存在的工作区绝对路径'});
+      const dir = join(dshHome(), 'sessions', dshProjectKey(real));
+      let entries = [];
+      try { entries = await readdir(dir, { withFileTypes: true }); } catch {}
+      const sessions = [];
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        try {
+          const st = await fsStat(join(dir, entry.name));
+          sessions.push({ sessionId: dshDecodeSegment(entry.name), updatedAt: st.mtime.toISOString() });
+        } catch {}
+      }
+      sessions.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      return json(res,200,{sessions:sessions.slice(0,100)});
     }
     if (req.method === 'POST' && ['/api/dsh','/api/claude','/api/workbuddy','/api/trae','/api/codex','/api/chatgpt'].includes(url.pathname)) {
       if (!cookieValid(req) || req.headers.origin !== origin || !/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return json(res,403,{error:'请从本地工作台发送请求'});
@@ -76,13 +128,57 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
       if(mode==='desktop' && (key!=='trae'||!traeDesktop)) return json(res,409,{error:'该智能体的桌面自动模式不可用'});
       if(mode==='cli' && key==='trae' && !traeLoggedIn) return json(res,409,{error:'TRAE CLI 尚未登录'});
       const useDesktop=key==='trae' && (mode==='desktop'||(mode==='auto'&&!traeLoggedIn&&traeDesktop));
+      let dshConfig = null;
+      if (key === 'dsh') {
+        const opts = data.dsh && typeof data.dsh === 'object' ? data.dsh : {};
+        const workspace = dshValidDir(opts.workspace);
+        if (!workspace) return json(res,400,{error:'DSH 需要指定存在的工作区绝对路径（请在工作台为 DSH 配置工作区）'});
+        const roots = dshAllowedRoots();
+        if (roots.length && !roots.some(r => workspace === r || workspace.startsWith(r.endsWith(sep) ? r : r + sep))) return json(res,403,{error:'工作区不在允许范围（AGENT_DESK_DSH_WORKSPACES）'});
+        const permissionMode = opts.permissionMode ?? 'workspace-write';
+        if (!['read-only','workspace-write','danger-full-access'].includes(permissionMode)) return json(res,400,{error:'无效的 DSH 权限模式'});
+        if (permissionMode === 'danger-full-access' && process.env.AGENT_DESK_DSH_ALLOW_FULL_ACCESS !== '1') return json(res,400,{error:'未开放 danger-full-access；如确需使用请设置 AGENT_DESK_DSH_ALLOW_FULL_ACCESS=1'});
+        const approvalPolicy = opts.approvalPolicy ?? 'never';
+        if (approvalPolicy !== 'never') return json(res,400,{error:'DSH headless 没有实时审批通道，审批策略只能是 never'});
+        const rawSession = typeof opts.sessionId === 'string' ? opts.sessionId.trim() : '';
+        if (rawSession && (rawSession.length > 200 || /[\r\n\0]/.test(rawSession))) return json(res,400,{error:'无效的 DSH 会话 ID'});
+        const addDirs = Array.isArray(opts.addDirs) ? opts.addDirs.map(dshValidDir).filter(Boolean) : [];
+        dshConfig = { workspace, sessionId: rawSession || undefined, permissionMode, approvalPolicy, addDirs };
+      }
+      const meta = data.meta && typeof data.meta === 'object' ? data.meta : {};
       const controller = new AbortController(); controllers.add(controller); running++;
       res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store','X-Accel-Buffering':'no'});
       const send = event => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(event)+'\n'); };
       const heartbeat = setInterval(()=>send({type:'ping'}),10000);
       res.on('close',()=>{ if (!res.writableEnded) controller.abort(); });
-      try { const invoke=key==='trae'?(useDesktop?runDesktop:runTrae):key==='dsh'?dshRunner:key==='workbuddy'?workbuddyRunner:key==='codex'?codexRunner:runner; const result=await invoke({prompt:data.prompt,cwd:runtime,command:key==='trae'?traePath:key==='dsh'?dshCommand:key==='workbuddy'?process.execPath:key==='codex'?codexCommand:command,script:workbuddyScript,signal:controller.signal,timeoutMs,onEvent:e=>send({...e,...(e.text!==undefined?{text:scrub(e.text)}:{})})}); send({type:'done',text:scrub(result.text),model:scrub(result.model),provider:service.provider}); }
-      catch (error) { send({type:'error',code:error.code||'bridge_error',message:error.code?error.message:'本地服务执行失败，请重试'}); }
+      const startedAt = Date.now();
+      const dshMeta = {
+        chatId: typeof meta.chatId === 'string' ? meta.chatId : undefined,
+        delegator: typeof meta.delegator === 'string' ? meta.delegator : undefined,
+        task: typeof meta.task === 'string' ? meta.task.slice(0, 120) : undefined,
+      };
+      try {
+        const invoke=key==='trae'?(useDesktop?runDesktop:runTrae):key==='dsh'?dshRunner:key==='workbuddy'?workbuddyRunner:key==='codex'?codexRunner:runner;
+        const invokeArgs={prompt:data.prompt,cwd:dshConfig?dshConfig.workspace:runtime,command:key==='trae'?traePath:key==='dsh'?dshCommand:key==='workbuddy'?process.execPath:key==='codex'?codexCommand:command,script:workbuddyScript,signal:controller.signal,timeoutMs,onEvent:e=>send({...e,...(e.text!==undefined?{text:scrub(e.text)}:{})})};
+        if(dshConfig) Object.assign(invokeArgs,{sessionId:dshConfig.sessionId,permissionMode:dshConfig.permissionMode,approvalPolicy:dshConfig.approvalPolicy,addDirs:dshConfig.addDirs});
+        const result=await invoke(invokeArgs);
+        const audit = dshConfig ? {
+          workspace: dshConfig.workspace,
+          sessionId: result.sessionId || dshConfig.sessionId || null,
+          permissionMode: dshConfig.permissionMode,
+          approvalPolicy: dshConfig.approvalPolicy,
+          ...dshMeta,
+          tools: Array.isArray(result.tools)?result.tools:[],
+          ok: true,
+          durationMs: Date.now()-startedAt,
+        } : undefined;
+        if (audit) await appendDshAudit({ time:new Date().toISOString(), ...audit, prompt:String(data.prompt).slice(0,300) });
+        send({type:'done',text:scrub(result.text),model:scrub(result.model),provider:service.provider,...(result.sessionId?{sessionId:result.sessionId}:{}),...(audit?{audit}:{})});
+      }
+      catch (error) {
+        if (dshConfig) await appendDshAudit({ time:new Date().toISOString(), workspace:dshConfig.workspace, sessionId:dshConfig.sessionId||null, permissionMode:dshConfig.permissionMode, approvalPolicy:dshConfig.approvalPolicy, ...dshMeta, tools:[], ok:false, durationMs:Date.now()-startedAt, error:String(error.message||error).slice(0,500), prompt:String(data.prompt).slice(0,300) });
+        send({type:'error',code:error.code||'bridge_error',message:error.code?error.message:'本地服务执行失败，请重试'});
+      }
       finally { clearInterval(heartbeat); controllers.delete(controller); running--; if (!res.writableEnded) res.end(); }
       return;
     }

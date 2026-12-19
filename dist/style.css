@@ -138,3 +138,7 @@ header>div{gap:6px}
 #send{margin-left:auto}
 .chip-source{display:block;max-width:136px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
 @media(max-width:850px){.agent-hint{display:flex}#addAgent{padding:7px;font-size:11px}.demo-tag{display:none}#byokConfig{padding:7px;font-size:11px}.agent-bar-heading{max-width:76px}.agent-list{padding-bottom:2px}#accessHelp{font-size:10px}.composer-actions #composerHint{display:none}}
+.message-audit{margin-top:8px;color:#506456;font-size:12px}
+.message-audit small{display:block;line-height:1.5}
+.dsh-config-row{border:1px solid #d8e2da;border-radius:8px;padding:10px;margin:2px 0 12px;display:flex;flex-direction:column;gap:6px}
+.dsh-config-row input,.dsh-config-row select{width:100%}

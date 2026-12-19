@@ -23,6 +23,39 @@ function byokFor(a) {
   const c = byokMap()[a.id];
   return c && c.baseUrl && c.apiKey ? c : null;
 }
+/* 本机 DSH 配置：每个 DSH 角色一份（工作区、会话、权限） */
+const DSH_CFG_KEY = "ad-dsh-config";
+function dshConfigMap() {
+  const m = read(DSH_CFG_KEY, {});
+  return m && typeof m === "object" && !Array.isArray(m) ? m : {};
+}
+function dshConfigFor(a) {
+  return (a && dshConfigMap()[a.id]) || {};
+}
+function saveDshConfig(id, patch) {
+  const m = dshConfigMap();
+  m[id] = { ...(m[id] || {}), ...patch, approvalPolicy: "never" };
+  write(DSH_CFG_KEY, m);
+}
+async function fetchDshSessions(workspace) {
+  try {
+    const r = await fetch(
+      "/api/dsh/sessions?workspace=" + encodeURIComponent(workspace),
+    );
+    if (!r.ok) return [];
+    const j = await r.json();
+    return Array.isArray(j.sessions) ? j.sessions : [];
+  } catch {
+    return [];
+  }
+}
+const dshSessionOptionsHtml = (sessions) =>
+  sessions
+    .map(
+      (s) =>
+        `<option value="${esc(s.sessionId)}">${esc(s.sessionId)}${s.updatedAt ? " · " + esc(s.updatedAt.slice(0, 16).replace("T", " ")) : ""}</option>`,
+    )
+    .join("");
 
 if (isLocal) {
   agents = agents.map((a) =>
@@ -124,14 +157,31 @@ $("#executionSettings").onclick=()=>{
  const option=new Option(text+(available?'':'（不可用）'),value);
  option.disabled=!available;select.add(option);
  }
- select.value=modeFor(agent);label.append(select);rows.append(label)
+ select.value=modeFor(agent);label.append(select);rows.append(label);
+ if(agent.adapter==='dsh'){
+   const cfg=dshConfigFor(agent);
+   const box=document.createElement('div');box.className='dsh-config-row';box.dataset.dsh=agent.id;
+   box.innerHTML=`<label>DSH 工作区（绝对路径）<input data-k="workspace" value="${esc(cfg.workspace||'')}" placeholder="/Users/you/project" autocomplete="off" /></label><label>权限模式<select data-k="permissionMode"><option value="workspace-write">工作区可读写 · 可执行命令</option><option value="read-only">只读分析</option></select></label><label>续聊会话 ID（留空=新会话）<input data-k="sessionId" list="execSessList-${esc(agent.id)}" value="${esc(cfg.sessionId||'')}" placeholder="留空自动新建并沿用" autocomplete="off" /><datalist id="execSessList-${esc(agent.id)}"></datalist></label>`;
+   box.querySelector('[data-k="permissionMode"]').value=cfg.permissionMode||'workspace-write';
+   const wsInput=box.querySelector('[data-k="workspace"]'), dl=box.querySelector('datalist');
+   const load=async()=>{const ws=wsInput.value.trim();if(!ws)return;const ss=await fetchDshSessions(ws);dl.innerHTML=dshSessionOptionsHtml(ss)};
+   wsInput.onchange=load;load();
+   rows.append(box);
+ }
  }
  $("#executionDialog").showModal()
 };
 $("#saveExecution").onclick=()=>{
- const next=Object.fromEntries(Array.from($("#executionRows").querySelectorAll("select"),el=>[el.dataset.id,el.value]));
+ const next=Object.fromEntries(Array.from($("#executionRows").querySelectorAll("select[data-id]"),el=>[el.dataset.id,el.value]));
  write('ad-local-execution-modes',next);executionModes=next;
- $("#executionDialog").close();renderAgents();toast('已保存执行模式')
+ for(const box of $("#executionRows").querySelectorAll('[data-dsh]')){
+   const id=box.dataset.dsh;
+   const ws=box.querySelector('[data-k="workspace"]').value.trim();
+   const sid=box.querySelector('[data-k="sessionId"]').value.trim();
+   const pm=box.querySelector('[data-k="permissionMode"]').value;
+   saveDshConfig(id,{workspace:ws,sessionId:sid||undefined,permissionMode:pm});
+ }
+ $("#executionDialog").close();renderAgents();toast('已保存执行模式与 DSH 设置')
 };
 function serviceFor(a) {
   if(isLocal&&modeFor(a)!=='auto'){
@@ -312,10 +362,32 @@ async function callLocalAgent(r, signal, images) {
       ? { endpoint: "/api/claude", provider: bridge.provider }
       : null);
   if (!service) throw Error("未配置该智能体的本地接口");
+  const agent = agentFor(r);
+  const payload = { prompt: r.input, executionMode: modeFor(agent) };
+  if (agent?.adapter === "dsh") {
+    const cfg = dshConfigFor(agent);
+    const workspace = String(cfg.workspace || "").trim();
+    if (!workspace)
+      throw Error(
+        "请先为「" + agent.name + "」配置 DSH 工作区：打开顶部「执行模式」填写工作区绝对路径",
+      );
+    const chat = activeChat();
+    payload.dsh = {
+      workspace,
+      sessionId: (chat?.dshSessions?.[agent.id] || cfg.sessionId) ?? undefined,
+      permissionMode: cfg.permissionMode || "workspace-write",
+      approvalPolicy: "never",
+    };
+    payload.meta = {
+      chatId: chat?.id,
+      delegator: "用户",
+      task: r.task || r.kind || "",
+    };
+  }
   const response = await fetch(service.endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt: r.input, executionMode:modeFor(agentFor(r)) }),
+    body: JSON.stringify(payload),
     signal,
   });
   if (!response.ok) {
@@ -335,6 +407,21 @@ async function callLocalAgent(r, signal, images) {
     const e = JSON.parse(line);
     if (e.type === "error") throw Error(e.message || "本地智能体调用失败");
     if (e.type === "meta") r.model = e.model;
+    if (e.type === "session" && e.sessionId) {
+      r.sessionId = e.sessionId;
+      const ag = agentFor(r);
+      if (ag?.adapter === "dsh") {
+        const c = activeChat();
+        if (c) {
+          c.dshSessions = c.dshSessions || {};
+          c.dshSessions[ag.id] = e.sessionId;
+          persist();
+        }
+      }
+    }
+    if (e.type === "tool") {
+      (r.tools = r.tools || []).push({ tool: e.tool, input: e.input });
+    }
     if (e.type === "text" || e.type === "done") {
       r.text = e.text || r.text;
       r.model = e.model || r.model;
@@ -342,7 +429,22 @@ async function callLocalAgent(r, signal, images) {
       renderMessages();
       renderPreview();
     }
-    if (e.type === "done") complete = true;
+    if (e.type === "done") {
+      complete = true;
+      if (e.sessionId) {
+        r.sessionId = e.sessionId;
+        const ag = agentFor(r);
+        if (ag?.adapter === "dsh") {
+          const c = activeChat();
+          if (c) {
+            c.dshSessions = c.dshSessions || {};
+            c.dshSessions[ag.id] = e.sessionId;
+            persist();
+          }
+        }
+      }
+      if (e.audit) r.audit = e.audit;
+    }
   }
   try {
     while (true) {
@@ -1038,6 +1140,24 @@ for (const chat of chats)
       message.status = "已中断";
       message.error = "上次连接已结束，可重新发送任务";
     }
+function syncAgentDshFields() {
+  const isDsh = isLocal && $("#agentAdapter").value === "dsh";
+  const box = $("#dshFields");
+  if (box) box.hidden = !isDsh;
+  const lbl = $("#dshSessionIdLabel");
+  if (lbl) lbl.hidden = ($("#dshSessionMode")?.value || "new") !== "resume";
+}
+$("#agentAdapter").onchange = syncAgentDshFields;
+$("#dshSessionMode").onchange = syncAgentDshFields;
+$("#dshWorkspace").onchange = async () => {
+  const ws = $("#dshWorkspace").value.trim();
+  const list = $("#dshSessionList");
+  if (!ws) {
+    list.innerHTML = "";
+    return;
+  }
+  list.innerHTML = dshSessionOptionsHtml(await fetchDshSessions(ws));
+};
 function prepareAgent() {
   $("#agentForm").reset();
   $("#addError").textContent = "";
@@ -1051,9 +1171,11 @@ function prepareAgent() {
     adapter.value = "dsh";
     $("#deep").hidden = true;
     $("#agentTip").textContent =
-      "DSH 使用 headless 只读模式。未安装时请先在 DeepSeek Harness 中启用 dsh 命令并重启本地工作台。";
+      "DSH 会按工作区真实执行任务（命令、读写文件）。请填写工作区绝对路径、会话与权限。未安装时请先在 DeepSeek Harness 中启用 dsh 命令并重启本地工作台。";
+    syncAgentDshFields();
   } else {
     adapter.replaceChildren(new Option("个人模型 API", "api"));
+    syncAgentDshFields();
     $("#newModel").innerHTML =
       `<label>模型<select id="newChoice"></select></label><div class="autoUrl" id="newBase"></div><div id="otherModel" hidden><label>兼容接口地址<input type="url" id="otherURL"></label><label>模型 ID<input id="otherID"></label></div><label>API Key<input type="password" id="newKey" autocomplete="new-password" placeholder="可稍后在顶部 API 配置中填写"></label><button id="reuseNew" type="button" hidden></button>`;
     const sel = $("#newChoice");
@@ -1098,6 +1220,7 @@ $("#harness").onclick = () => {
   if (isLocal) {
     $("#agentName").value = "DSH";
     $("#agentAdapter").value = "dsh";
+    syncAgentDshFields();
     return;
   }
   $("#agentDialog").close();
@@ -1105,10 +1228,31 @@ $("#harness").onclick = () => {
 };
 function configureNew(a) {
   if (isLocal) {
-    if (a.adapter === "dsh" && !bridge.agents?.dsh?.available) {
-      $("#addError").textContent =
-        "未检测到 DSH。请在 DeepSeek Harness 中启用 dsh 命令并重启本地工作台。";
-      return false;
+    if (a.adapter === "dsh") {
+      if (!bridge.agents?.dsh?.available) {
+        $("#addError").textContent =
+          "未检测到 DSH。请在 DeepSeek Harness 中启用 dsh 命令并重启本地工作台。";
+        return false;
+      }
+      const ws = ($("#dshWorkspace")?.value || "").trim();
+      if (!ws || !/^([/\\]|[A-Za-z]:[\\/])/.test(ws)) {
+        $("#addError").textContent =
+          "请填写 DSH 工作区的绝对路径（例如 /Users/you/project）";
+        return false;
+      }
+      const mode = $("#dshSessionMode")?.value || "new";
+      const sid =
+        mode === "resume" ? ($("#dshSessionId")?.value || "").trim() : "";
+      if (mode === "resume" && !sid) {
+        $("#addError").textContent = "续聊已有会话需要填写 DSH 会话 ID";
+        return false;
+      }
+      saveDshConfig(a.id, {
+        workspace: ws,
+        sessionId: sid || undefined,
+        permissionMode: $("#dshPermission")?.value || "workspace-write",
+      });
+      return true;
     }
     return true;
   }
