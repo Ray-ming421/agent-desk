@@ -1,7 +1,7 @@
 import { desktopReady,runDesktop } from './desktop.mjs';
 import { runDsh, runTrae, dshEnvironment } from './dsh.mjs';
 import http from 'node:http';
-import { readFile, mkdir, appendFile, readdir, stat as fsStat } from 'node:fs/promises';
+import { readFile, mkdir, appendFile, readdir, stat as fsStat, writeFile } from 'node:fs/promises';
 import { existsSync, statSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve, dirname, extname, isAbsolute, join, delimiter, sep } from 'node:path';
@@ -128,6 +128,31 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
       sessions.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       return json(res,200,{sessions:sessions.slice(0,100)});
     }
+    if (req.method === 'POST' && url.pathname === '/api/attachments') {
+      if (!cookieValid(req) || req.headers.origin !== origin || !/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return json(res,403,{error:'请从本地工作台发送请求'});
+      let body='', size=0;
+      try { for await (const chunk of req) { size += chunk.length; if (size > 30*1024*1024) { json(res,413,{error:'图片总大小过大，请减少图片数量或尺寸'}); return; } body += chunk; } } catch { return; }
+      let data; try { data = JSON.parse(body); } catch { return json(res,400,{error:'无效的 JSON 请求'}); }
+      const ws = dshValidDir(data?.workspace);
+      if (!ws) return json(res,400,{error:'图片需要保存到当前对话工作区，请先选择有效的工作区'});
+      const files = Array.isArray(data.files) ? data.files : [];
+      if (!files.length || files.length > 8) return json(res,400,{error:'图片数量应为 1~8 张'});
+      const dir = join(ws, '.agent-desk', 'attachments');
+      try { await mkdir(dir, { recursive: true }); } catch { return json(res,500,{error:'无法写入工作区'}); }
+      const paths = [];
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const m = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(files[i]?.dataUrl || ''));
+          if (!m) continue;
+          const ext = m[1].toLowerCase() === 'jpeg' ? 'jpg' : m[1].toLowerCase();
+          const file = join(dir, `${Date.now()}-${i}.${ext}`);
+          await writeFile(file, Buffer.from(m[2], 'base64'));
+          paths.push(file);
+        }
+      } catch { return json(res,500,{error:'图片保存失败'}); }
+      if (!paths.length) return json(res,400,{error:'未收到有效图片数据'});
+      return json(res,200,{paths});
+    }
     if (req.method === 'POST' && ['/api/dsh','/api/claude','/api/workbuddy','/api/trae','/api/codex','/api/chatgpt'].includes(url.pathname)) {
       if (!cookieValid(req) || req.headers.origin !== origin || !/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return json(res,403,{error:'请从本地工作台发送请求'});
       const key=({'/api/dsh':'dsh','/api/claude':'claude-code','/api/workbuddy':'workbuddy','/api/trae':'trae','/api/codex':'codex','/api/chatgpt':'chatgpt'})[url.pathname],service=services[key];
@@ -142,6 +167,15 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
       if(mode==='desktop' && (key!=='trae'||!traeDesktop)) return json(res,409,{error:'该智能体的桌面自动模式不可用'});
       if(mode==='cli' && key==='trae' && !traeLoggedIn) return json(res,409,{error:'TRAE CLI 尚未登录'});
       const useDesktop=key==='trae' && (mode==='desktop'||(mode==='auto'&&!traeLoggedIn&&traeDesktop));
+      // 所有本地智能体都使用当前对话的工作区（作为进程工作目录）
+      let generalWorkspace = null;
+      const rawWs = typeof data.workspace === 'string' ? data.workspace.trim() : '';
+      if (rawWs) {
+        generalWorkspace = dshValidDir(rawWs);
+        if (!generalWorkspace) return json(res,400,{error:'当前对话工作区无效，请重新选择工作区'});
+        const wsRoots = dshAllowedRoots();
+        if (wsRoots.length && !wsRoots.some(r => generalWorkspace === r || generalWorkspace.startsWith(r.endsWith(sep) ? r : r + sep))) return json(res,403,{error:'工作区不在允许范围（AGENT_DESK_DSH_WORKSPACES）'});
+      }
       let dshConfig = null;
       if (key === 'dsh') {
         const opts = data.dsh && typeof data.dsh === 'object' ? data.dsh : {};
@@ -173,7 +207,8 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
       };
       try {
         const invoke=key==='trae'?(useDesktop?runDesktop:runTrae):key==='dsh'?dshRunner:key==='workbuddy'?workbuddyRunner:key==='codex'?codexRunner:runner;
-        const invokeArgs={prompt:data.prompt,cwd:dshConfig?dshConfig.workspace:runtime,command:key==='trae'?traePath:key==='dsh'?dshCommand:key==='workbuddy'?process.execPath:key==='codex'?codexCommand:command,script:workbuddyScript,signal:controller.signal,timeoutMs,onEvent:e=>send({...e,...(e.text!==undefined?{text:scrub(e.text)}:{})})};
+        const workdir = dshConfig ? dshConfig.workspace : (generalWorkspace || null);
+        const invokeArgs={prompt:data.prompt,cwd:workdir||runtime,command:key==='trae'?traePath:key==='dsh'?dshCommand:key==='workbuddy'?process.execPath:key==='codex'?codexCommand:command,script:workbuddyScript,signal:controller.signal,timeoutMs,onEvent:e=>send({...e,...(e.text!==undefined?{text:scrub(e.text)}:{})})};
         if(dshConfig) Object.assign(invokeArgs,{sessionId:dshConfig.sessionId,permissionMode:dshConfig.permissionMode,approvalPolicy:dshConfig.approvalPolicy,addDirs:dshConfig.addDirs});
         const result=await invoke(invokeArgs);
         const audit = dshConfig ? {
@@ -187,7 +222,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
           durationMs: Date.now()-startedAt,
         } : undefined;
         if (audit) await appendDshAudit({ time:new Date().toISOString(), ...audit, prompt:String(data.prompt).slice(0,300) });
-        send({type:'done',text:scrub(result.text),model:scrub(result.model),provider:service.provider,...(result.sessionId?{sessionId:result.sessionId}:{}),...(audit?{audit}:{})});
+        send({type:'done',text:scrub(result.text),model:scrub(result.model),provider:service.provider,...(workdir?{workspace:workdir}:{}),durationMs:Date.now()-startedAt,...(result.sessionId?{sessionId:result.sessionId}:{}),...(audit?{audit}:{})});
       }
       catch (error) {
         if (dshConfig) await appendDshAudit({ time:new Date().toISOString(), workspace:dshConfig.workspace, sessionId:dshConfig.sessionId||null, permissionMode:dshConfig.permissionMode, approvalPolicy:dshConfig.approvalPolicy, ...dshMeta, tools:[], ok:false, durationMs:Date.now()-startedAt, error:String(error.message||error).slice(0,500), prompt:String(data.prompt).slice(0,300) });

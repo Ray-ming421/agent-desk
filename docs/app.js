@@ -193,9 +193,11 @@ function renderMessages() {
         return `<div class="user-message"><div class="user-bubble">${referenceLink(m, c)}${esc(m.text)}${window.pictureHistory?.(m) || ""}</div></div>`;
       const a = agentFor(m);
       const audit = m.audit
-        ? `<div class="message-audit"><small>工作区 ${esc(m.audit.workspace || "")}${m.audit.sessionId ? ` · 会话 ${esc(m.audit.sessionId)}` : " · 新会话"} · 权限 ${esc(m.audit.permissionMode || "")} · 下发 ${esc(m.audit.delegator || "用户")}${m.audit.tools && m.audit.tools.length ? ` · 工具调用 ${m.audit.tools.length} 次（${esc([...new Set(m.audit.tools.map((t) => t.tool).filter(Boolean))].slice(0, 6).join("、") || "未知")}）` : " · 未调用工具"}</small></div>`
-        : "";
-      return `<article class="assistant-message" data-message="${m.id}"><div class="message-head">${icon(a)}<b>${esc(a.name)}</b><small>${m.status === "done" ? esc(window.replySource?.(m) || "演示回复") : esc(m.status || "等待执行")}</small></div>${m.task ? `<div class="step-label">${esc(m.task)}</div>` : ""}<div class="message-body">${m.status === "done" ? markdown(m.text) : esc(m.text || m.status || "等待执行…")}</div>${audit}${m.error ? `<div class="message-error">${esc(m.error)}</div>` : ""}<div class="message-actions">${m.status === "done" ? `<button data-save>加入成果</button>${m.kind === "review" ? "<button data-report>逐条采纳</button>" : ""}<button data-do="review">交叉审核</button><button data-do="revise">${m.kind === "review" ? "交回原作者完善" : "继续完善"}</button><button data-do="ask">引用追问</button>` : ""}<button data-preview="${m.id}">预览</button><button data-copy="${m.id}" ${m.status !== "done" ? "disabled" : ""}>复制</button></div></article>`;
+        ? `<div class="message-audit"><small>✓ 真实执行 · 工作区 ${esc(m.audit.workspace || "")}${m.audit.sessionId ? ` · 会话 ${esc(m.audit.sessionId)}` : " · 新会话"} · 权限 ${esc(m.audit.permissionMode || "")} · 下发 ${esc(m.audit.delegator || "用户")}${typeof m.audit.durationMs === "number" ? ` · 耗时 ${(m.audit.durationMs / 1000).toFixed(1)}s` : ""}${m.audit.tools && m.audit.tools.length ? ` · 工具调用 ${m.audit.tools.length} 次（${esc([...new Set(m.audit.tools.map((t) => t.tool).filter(Boolean))].slice(0, 6).join("、") || "未知")}）` : " · 未调用工具"}</small></div>`
+        : m.workspace || typeof m.durationMs === "number"
+          ? `<div class="message-audit"><small>✓ 真实执行：${esc(window.replySource?.(m) || a.name)}${typeof m.durationMs === "number" ? ` · 耗时 ${(m.durationMs / 1000).toFixed(1)}s` : ""}${m.workspace ? ` · 工作区 ${esc(m.workspace)}` : ""}</small></div>`
+          : "";
+      return `<article class="assistant-message" data-message="${m.id}"><div class="message-head">${icon(a)}<b>${esc(a.name)}</b><small>${m.status === "done" ? esc(window.replySource?.(m) || "演示回复") : esc(m.status || "等待执行")}</small></div>${m.task ? `<div class="step-label">${esc(m.task)}</div>` : ""}<div class="message-body">${m.status === "done" ? markdown(m.text) : esc(m.text || m.status || "等待执行…")}</div>${audit}${m.error ? `<div class="message-error">${esc(m.error)}</div>` : ""}<div class="message-actions">${m.status === "done" ? `<button data-save>加入成果</button>${m.kind === "review" ? "<button data-report>逐条采纳</button>" : ""}<button data-do="review">交叉审核</button><button data-do="revise">${m.kind === "review" ? "交回原作者完善" : "继续完善"}</button><button data-do="ask">引用追问</button>` : ""}<button data-quote="${m.id}">引用</button><button data-preview="${m.id}">预览</button><button data-copy="${m.id}" ${m.status !== "done" ? "disabled" : ""}>复制</button></div></article>`;
     })
     .join("");
   window.loadHistoryPictures?.();
@@ -385,6 +387,21 @@ $("#history").onclick = (e) => {
   renderPreview();
 };
 $("#messages").onclick = async (e) => {
+  const quoteBtn = e.target.closest("[data-quote]");
+  if (quoteBtn) {
+    const c = activeChat();
+    const m = c?.messages.find((x) => x.id === quoteBtn.dataset.quote);
+    if (m) {
+      const box = $("#prompt");
+      const snippet = (m.text || "").slice(0, 300);
+      box.value =
+        (box.value ? box.value + "\n" : "") +
+        `【引用 ${agentFor(m).name} 第 ${c.messages.indexOf(m) + 1} 条】${snippet}\n`;
+      box.focus();
+      toast("已引用到输入框，可继续补充评论");
+    }
+    return;
+  }
   const p = e.target.closest("[data-preview]"),
     copy = e.target.closest("[data-copy]"),
     suggest = e.target.closest("[data-prompt]");
@@ -536,6 +553,27 @@ document.querySelectorAll("[data-preset]").forEach(
           task: "根据原始方案与审核意见输出修订版方案",
           deps: steps.map((s) => s.id),
         });
+      if (b.dataset.preset === "dev") {
+        const d1 = {
+          id: uid(),
+          agentId: pickFlowAgent("Codex").id,
+          task: "按需求完成开发：给出改动方案与实现代码（或补丁），说明运行/验证方式",
+          deps: [],
+        };
+        const d2 = {
+          id: uid(),
+          agentId: pickFlowAgent("Claude", [d1.agentId]).id,
+          task: "针对步骤 1 的实现编写测试用例并逐项测试，报告通过/失败与问题清单",
+          deps: [d1.id],
+        };
+        const d3 = {
+          id: uid(),
+          agentId: pickFlowAgent("WorkBuddy", [d1.agentId, d2.agentId]).id,
+          task: "评审实现与测试结果，指出风险、遗漏，给出验收结论与修改建议",
+          deps: [d1.id, d2.id],
+        };
+        steps = [d1, d2, d3];
+      }
       renderFlow();
     }),
 );

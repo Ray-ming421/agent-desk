@@ -69,6 +69,26 @@ function setChatDshSession(chat, agentId, sessionId) {
   }
   if (changed) persist();
 })();
+async function uploadLocalImages(chat, images) {
+  try {
+    const res = await fetch("/api/attachments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workspace: chatWorkspace(chat),
+        files: images.map((im, i) => ({
+          name: im.name || "image-" + i,
+          dataUrl: im.url,
+        })),
+      }),
+    });
+    if (!res.ok) return [];
+    const j = await res.json();
+    return Array.isArray(j.paths) ? j.paths : [];
+  } catch {
+    return [];
+  }
+}
 async function fetchDshSessions(workspace) {
   try {
     const r = await fetch(
@@ -293,6 +313,31 @@ $("#dshDlgSave").onclick = () => {
   renderDshBar();
   renderAgents();
   toast("已保存当前对话的 DSH 会话与权限");
+};
+/* 一键添加 DSH 角色 */
+$("#addDshQuick").onclick = () => {
+  if (busy) return;
+  let dsh = agents.find((a) => a.adapter === "dsh");
+  if (!dsh) {
+    dsh = {
+      id: uid(),
+      name: "DSH",
+      role: "DeepSeek Harness · 本机执行智能体",
+      adapter: "dsh",
+      icon: "D",
+      bg: "#eef2fb",
+      ink: "#4c67a8",
+    };
+    agents.push(dsh);
+    write("ad3-agents", agents);
+  }
+  if (!multi) selected = new Set([dsh.id]);
+  else selected.add(dsh.id);
+  write("ad3-selected", [...selected]);
+  renderAgents();
+  if (!bridge.agents?.dsh?.available)
+    toast("已添加 DSH 角色；本机未检测到 dsh 命令，装好 DeepSeek Harness 的 dsh（或设 AGENT_DESK_DSH_BIN）后重启工作台即可对话");
+  else toast("已添加并选中 DSH 角色");
 };
 const originalRenderMessages = renderMessages;
 renderMessages = function () {
@@ -593,15 +638,16 @@ async function callLocalAgent(r, signal, images) {
   if (!service) throw Error("未配置该智能体的本地接口");
   const agent = agentFor(r);
   const payload = { prompt: r.input, executionMode: modeFor(agent) };
+  const chat = activeChat();
+  const dialogWorkspace = chatWorkspace(chat);
+  if (dialogWorkspace) payload.workspace = dialogWorkspace;
   if (agent?.adapter === "dsh") {
-    const chat = activeChat();
-    const workspace = chatWorkspace(chat);
-    if (!workspace)
+    if (!dialogWorkspace)
       throw Error(
         "请先为当前对话选择工作区：点击顶部的「⌂ 工作区」设置",
       );
     payload.dsh = {
-      workspace,
+      workspace: dialogWorkspace,
       sessionId: chatDshSession(chat, agent) || undefined,
       permissionMode: chatDshPermission(chat),
       approvalPolicy: "never",
@@ -655,6 +701,8 @@ async function callLocalAgent(r, signal, images) {
     }
     if (e.type === "done") {
       complete = true;
+      if (e.workspace) r.workspace = e.workspace;
+      if (typeof e.durationMs === "number") r.durationMs = e.durationMs;
       if (e.sessionId) {
         r.sessionId = e.sessionId;
         const ag = agentFor(r);
@@ -951,6 +999,31 @@ send = async function (cycle) {
     showDesk("doc");
     return toast("请先保存或放弃当前编辑");
   }
+  // 本地模式下图片保存到当前对话工作区，并把路径告诉各智能体
+  let localImageNote = "";
+  if (isLocal && images.length && $("#liveEnabled").checked) {
+    let ic = activeChat();
+    if (!ic) {
+      ic = { id: uid(), title: text, messages: [] };
+      chats.unshift(ic);
+      currentId = ic.id;
+      persist();
+      renderHistory();
+    }
+    if (!chatWorkspace(ic)) {
+      openWorkspaceDialog();
+      toast("贴图片需要先为当前对话选择工作区");
+      return;
+    }
+    const paths = await uploadLocalImages(ic, images);
+    if (!paths.length) {
+      toast("图片保存到工作区失败，请检查工作区是否可写");
+      return;
+    }
+    localImageNote =
+      "\n\n用户附加的图片已保存到工作区（可按文件路径查看）：\n" +
+      paths.map((p) => "- " + p).join("\n");
+  }
   if (cycle) $("#cycleDialog").close();
   busy = true;
   runController = new AbortController();
@@ -1070,7 +1143,11 @@ send = async function (cycle) {
                     "）：\n" +
                     u.text,
                 )
-                .join("");
+                .join("") +
+              (chatWorkspace(c)
+                ? "\n\n当前对话工作区（项目目录）：" + chatWorkspace(c)
+                : "") +
+              localImageNote;
             renderMessages();
             if (r.source !== "demo") {
               await callLocalAgent(r, signal, images);
@@ -1688,7 +1765,7 @@ $("#prompt").addEventListener("paste", (e) => {
   }
 });
 function supportsPhoto(a) {
-  if (isLocal) return false;
+  if (isLocal) return true;
   const cfg = byokFor(a);
   if (!cfg) return false;
   let host;
