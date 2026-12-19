@@ -15,16 +15,32 @@ cdp_ready() {
 }
 
 find_trae() {
-  local bin
-  for bin in trae-cn trae-cn-ide trae-ide "trae"; do
+  local bin f exe
+  # 1) PATH 常见命令名
+  for bin in trae trae-cn trae-cn-ide trae-ide trae-linux traeCode; do
     if command -v "$bin" >/dev/null 2>&1; then command -v "$bin"; return 0; fi
   done
-  local f
-  for f in "$HOME"/.local/share/applications/*.desktop /usr/share/applications/*.desktop /var/lib/flatpak/exports/share/applications/*.desktop; do
+  # 2) 常见安装路径（deb/rpm/opt/AppImage 解压目录等）
+  for bin in \
+    /usr/bin/trae /usr/bin/trae-cn /usr/bin/trae-ide \
+    /opt/trae/trae /opt/Trae/trae /opt/trae-cn/trae-cn /opt/trae-ide/trae \
+    /usr/share/trae/trae /usr/lib/trae/trae /usr/lib/trae/trae-cn \
+    /snap/bin/trae /snap/bin/trae-cn \
+    "$HOME/.local/bin/trae" "$HOME/.local/bin/trae-cn" \
+    "$HOME"/Applications/*ra[eE]*.AppImage /opt/*ra[eE]*/*ra[eE]*; do
+    if [ -f "$bin" ] && [ -x "$bin" ]; then echo "$bin"; return 0; fi
+  done
+  # 3) 桌面启动项（用户级优先）
+  for f in "$HOME"/.local/share/applications/*.desktop /usr/share/applications/*.desktop /opt/*/share/applications/*.desktop /var/lib/flatpak/exports/share/applications/*.desktop; do
     [ -f "$f" ] || continue
-    if grep -qi '^Name=.*trae' "$f" && grep -q '^Exec=' "$f"; then
-      sed -n 's/^Exec=//p' "$f" | head -1 | sed 's/ *%[a-zA-Z]//g' | awk '{print $1}' | tr -d '"'
-      return 0
+    if grep -qiE '^(Name|Exec)=.*trae' "$f"; then
+      exe="$(sed -n 's/^Exec=//p' "$f" | head -1 | sed 's/ *%[a-zA-Z]//g' | sed 's/^env //')"
+      exe="$(printf '%s' "$exe" | tr -d '"' | awk '{print $1}')"
+      [ -z "$exe" ] && continue
+      case "$exe" in
+        /*) [ -x "$exe" ] && { echo "$exe"; return 0; } ;;
+        *) if command -v "$exe" >/dev/null 2>&1; then command -v "$exe"; return 0; fi ;;
+      esac
     fi
   done
   return 1

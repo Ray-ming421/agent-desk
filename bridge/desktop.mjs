@@ -7,7 +7,7 @@ const program=windows?'powershell.exe':'/usr/bin/swift'
 const script=fileURLToPath(new URL(windows?'./desktop.ps1':'./desktop.swift',import.meta.url))
 const args=windows?['-NoProfile','-STA','-File',script]:[script]
 export function probeDesktopDetail(){
- if(process.platform==='linux')return linuxDesktopReady()?{ok:true,reason:''}:{ok:false,reason:'未检测到可调试的 TRAE（请用 启动工作台.sh 启动 TRAE，使 9222 调试端口打开）'}
+ if(process.platform==='linux')return linuxDesktopReady()?{ok:true,reason:''}:{ok:false,reason:'未检测到可调试的 TRAE（Linux 需带调试端口启动：运行 启动工作台.sh，或手动 `trae --remote-debugging-port=9222` 重启 TRAE 后打开聊天面板）'}
  if(!windows&&process.platform!=='darwin')return {ok:false,reason:'当前系统暂不支持 TRAE 桌面自动化'}
  const r=spawnSync(program,[...args,windows?'-Probe':'--probe'],{encoding:'utf8',timeout:15000})
  if(r.stdout?.trim()==='ready')return {ok:true,reason:''}

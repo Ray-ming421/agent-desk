@@ -88,6 +88,6 @@ TRAE 支持桌面自动收发（macOS / Windows）。启动本地工作台前打
 
 Claude Code 官方非交互接口说明：https://code.claude.com/docs/en/headless
 
-WorkBuddy 内置 CLI 路径可通过 `AGENT_DESK_WORKBUDDY_SCRIPT` 指定，默认使用 `/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy`。WorkBuddy 应用更新后如出现错误，请重启本地工作台。
+WorkBuddy 内置 CLI 路径可通过 `AGENT_DESK_WORKBUDDY_SCRIPT` 指定，默认使用 `/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy`。WorkBuddy 应用更新后如出现错误，请重启本地工作台。Linux 版 WorkBuddy 不提供该内置 CLI，默认会显示未连接；如本机已单独安装 `codebuddy`，可设 `AGENT_DESK_WORKBUDDY_SCRIPT=/path/to/codebuddy` 后重启工作台。
 
 Codex 路径可通过 `AGENT_DESK_CODEX_BIN` 指定；默认自动识别 ChatGPT 应用内置的 Codex CLI，也支持 PATH 中的 codex。若登录失效，请先在终端运行 `codex login`，再重启工作台。工作台不会提取或显示 Codex 的登录凭据。

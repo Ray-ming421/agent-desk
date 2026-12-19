@@ -70,7 +70,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
   let codexVersion='',codexInstalled=false,codexLoggedIn=false;
   try{codexVersion=execFileSync(codexCommand,['--version'],{encoding:'utf8',env:codexEnvironment(),timeout:5000,stdio:['ignore','pipe','ignore']}).trim();codexInstalled=true;const login=spawnSync(codexCommand,['login','status'],{env:codexEnvironment(),timeout:5000,stdio:'ignore'});codexLoggedIn=login.status===0;}catch{}
   const traeDesktop=probeDesktop();
-  const traeReason = (desktop, detail = '') => traeLoggedIn ? '' : desktop ? '请完成 TRAE CLI 登录，或用桌面转交' : process.platform==='linux' ? '未检测到可调试的 TRAE：请用 启动工作台.sh 带调试端口启动 TRAE（--remote-debugging-port=9222），或完成 TRAE CLI 登录' : process.platform==='win32' ? 'TRAE 桌面未就绪' + (detail ? '：' + detail : '') + '（需打开 TRAE 并显示聊天面板）' : 'TRAE 桌面未就绪' + (detail ? '：' + detail : '') + '（需打开 TRAE 聊天面板、且运行工作台的终端已获「辅助功能」权限）；也可安装登录 TRAE CLI';
+  const traeReason = (desktop, detail = '') => traeLoggedIn ? '' : desktop ? '请完成 TRAE CLI 登录，或用桌面转交' : process.platform==='linux' ? '未检测到可调试的 TRAE（9222 端口未开）：请退出 TRAE 后运行 启动工作台.sh，或手动执行 `trae --remote-debugging-port=9222` 重启 TRAE 并打开聊天面板' : process.platform==='win32' ? 'TRAE 桌面未就绪' + (detail ? '：' + detail : '') + '（需打开 TRAE 并显示聊天面板）' : 'TRAE 桌面未就绪' + (detail ? '：' + detail : '') + '（需打开 TRAE 聊天面板、且运行工作台的终端已获「辅助功能」权限）；也可安装登录 TRAE CLI';
   let lastTraeProbe = 0;
   let dshAvailable=false;
   try{
@@ -82,7 +82,7 @@ export async function createBridge({ port = 4318, command = process.env.AGENT_DE
     'codex':{available:codexInstalled&&codexLoggedIn,installed:codexInstalled,version:scrub(codexVersion),provider:'OpenAI · Codex',model:'Codex默认模型',label:'Codex',endpoint:'/api/codex',reason:!codexInstalled?'未找到 Codex CLI':!codexLoggedIn?'Codex 尚未登录或登录已失效，请在终端完成 codex login':''},
     'chatgpt':{available:false,installed:false,provider:'ChatGPT',model:'',label:'ChatGPT',endpoint:'/api/chatgpt',reason:'ChatGPT 独立服务尚未接入；当前可使用已登录的 Codex'},
     'claude-code':{available,installed:available,version:scrub(version),provider,model:scrub(configuredModel),label:'Claude Code',endpoint:'/api/claude',reason:available?'':'未找到 Claude Code'},
-    'workbuddy':{available:wbInstalled,installed:wbInstalled,version:scrub(wbVersion),provider:'WorkBuddy',model:'沿用本机默认模型',label:'WorkBuddy',endpoint:'/api/workbuddy',reason:wbInstalled?'':'未找到 WorkBuddy 内置 CLI（需 macOS 版 WorkBuddy；其他系统或自定义安装位置请设 AGENT_DESK_WORKBUDDY_SCRIPT 指向 codebuddy 可执行文件）'},
+    'workbuddy':{available:wbInstalled,installed:wbInstalled,version:scrub(wbVersion),provider:'WorkBuddy',model:'沿用本机默认模型',label:'WorkBuddy',endpoint:'/api/workbuddy',reason:wbInstalled?'':process.platform==='linux'?'Linux 不支持 WorkBuddy 桌面内置 CLI（该 CLI 仅随 macOS 版 WorkBuddy 提供）；如已单独安装 codebuddy，请设 AGENT_DESK_WORKBUDDY_SCRIPT=/path/to/codebuddy 后重启工作台':'未找到 WorkBuddy 内置 CLI（仅 macOS 版 WorkBuddy 自带；自定义安装位置请设 AGENT_DESK_WORKBUDDY_SCRIPT 指向 codebuddy 可执行文件）'},
     'trae':{desktop:traeDesktop&&!traeLoggedIn,desktopReady:traeDesktop,cliReady:traeLoggedIn,available:traeLoggedIn||traeDesktop,installed:!traeStatus.error,provider:'Trae',model:'',label:'Trae',endpoint:'/api/trae',reason:traeReason(traeDesktop)}
   };
   let running = 0;
